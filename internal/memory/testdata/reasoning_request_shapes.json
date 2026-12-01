@@ -1,0 +1,66 @@
+{
+  "about": "The request bodies the memory service accepts on its reasoning routes, copied from ECHOMANCER's public request models (github.com/bromigos-org/echomancer, src/echomancer/models.py at commit fca6859: MemoryScope, TouchedEntityRef and the Reasoning*Request classes). Its models refuse unknown fields, so every field the bot sends must be listed here. 'nullable' means null is accepted; a field without it must be absent or of its type. 'required' fields must be present.",
+  "shapes": {
+    "scope": {
+      "tenant_id": {"type": "string", "required": true, "min_length": 1},
+      "space_id": {"type": "string", "required": true, "min_length": 1},
+      "agent_id": {"type": "string", "required": true, "min_length": 1},
+      "session_id": {"type": "string", "required": true, "min_length": 1},
+      "user_id": {"type": "string", "required": true, "min_length": 1},
+      "visibility": {"type": "string", "required": true, "enum": ["private_user", "agent_private", "agent_shared", "channel", "guild", "tenant", "global"]},
+      "guild_id": {"type": "string", "nullable": true, "min_length": 1},
+      "channel_id": {"type": "string", "nullable": true, "min_length": 1}
+    },
+    "touched_entity": {
+      "id": {"type": "string", "nullable": true, "min_length": 1},
+      "name": {"type": "string", "required": true, "min_length": 1},
+      "type": {"type": "string", "nullable": true, "min_length": 1}
+    }
+  },
+  "requests": {
+    "POST /v1/reasoning/traces": {
+      "scope": {"type": "shape", "shape": "scope", "required": true},
+      "session_id": {"type": "string", "required": true, "min_length": 1},
+      "task": {"type": "string", "required": true, "min_length": 1},
+      "metadata": {"type": "object"},
+      "triggered_by_message_id": {"type": "string", "nullable": true, "min_length": 1},
+      "user_identifier": {"type": "string", "nullable": true, "min_length": 1}
+    },
+    "POST /v1/reasoning/traces/{trace_id}/steps": {
+      "scope": {"type": "shape", "shape": "scope", "required": true},
+      "trace_id": {"type": "string", "required": true, "min_length": 1},
+      "action": {"type": "string", "nullable": true, "min_length": 1},
+      "observation": {"type": "string", "nullable": true, "min_length": 1},
+      "step_number": {"type": "integer", "nullable": true, "minimum": 1},
+      "metadata": {"type": "object"}
+    },
+    "POST /v1/reasoning/steps/{step_id}/tool-calls": {
+      "scope": {"type": "shape", "shape": "scope", "required": true},
+      "trace_id": {"type": "string", "required": true, "min_length": 1},
+      "step_id": {"type": "string", "required": true, "min_length": 1},
+      "tool_name": {"type": "string", "required": true, "min_length": 1},
+      "arguments": {"type": "object"},
+      "result": {"type": "any"},
+      "status": {"type": "string", "required": true, "min_length": 1},
+      "duration_ms": {"type": "integer", "nullable": true, "minimum": 0},
+      "error": {"type": "string", "nullable": true, "min_length": 1},
+      "message_id": {"type": "string", "nullable": true, "min_length": 1},
+      "touched_entities": {"type": "array", "items": "touched_entity"}
+    },
+    "POST /v1/reasoning/traces/{trace_id}/complete": {
+      "scope": {"type": "shape", "shape": "scope", "required": true},
+      "trace_id": {"type": "string", "required": true, "min_length": 1},
+      "outcome": {"type": "string", "nullable": true, "min_length": 1},
+      "success": {"type": "boolean", "nullable": true},
+      "metadata": {"type": "object"}
+    },
+    "POST /v1/reasoning/context": {
+      "scope": {"type": "shape", "shape": "scope", "required": true},
+      "query": {"type": "string", "required": true, "min_length": 1},
+      "include_traces": {"type": "boolean"},
+      "include_steps": {"type": "boolean"},
+      "include_tool_calls": {"type": "boolean"},
+      "max_items": {"type": "integer", "minimum": 1, "maximum": 100}
+    }
+  }
+}

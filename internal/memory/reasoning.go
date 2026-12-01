@@ -76,6 +76,41 @@ type ReasoningTraceCompleteResponse struct {
 	CompletedAt string `json:"completed_at,omitempty"`
 }
 
+// The memory service refuses null where it expects a list or an object:
+// those fields have a default there, and an empty value must be sent as []
+// or {}, never as null. A nil slice or map in Go encodes as null, so every
+// reasoning write goes through wire() first, whatever its caller filled in.
+
+func (r ReasoningTraceStartRequest) wire() ReasoningTraceStartRequest {
+	r.Metadata = objectOrEmpty(r.Metadata)
+	return r
+}
+
+func (r ReasoningStepRequest) wire() ReasoningStepRequest {
+	r.Metadata = objectOrEmpty(r.Metadata)
+	return r
+}
+
+func (r ReasoningToolCallRequest) wire() ReasoningToolCallRequest {
+	r.Arguments = objectOrEmpty(r.Arguments)
+	if r.TouchedEntities == nil {
+		r.TouchedEntities = []TouchedEntityRef{}
+	}
+	return r
+}
+
+func (r ReasoningTraceCompleteRequest) wire() ReasoningTraceCompleteRequest {
+	r.Metadata = objectOrEmpty(r.Metadata)
+	return r
+}
+
+func objectOrEmpty(object JsonObject) JsonObject {
+	if object == nil {
+		return JsonObject{}
+	}
+	return object
+}
+
 type ReasoningContextRequest struct {
 	Scope            Scope  `json:"scope"`
 	Query            string `json:"query"`
@@ -95,7 +130,7 @@ func (c *HTTPClient) StartReasoningTrace(ctx context.Context, request ReasoningT
 	if !c.enabled {
 		return response, nil
 	}
-	if err := c.postJSON(ctx, "/v1/reasoning/traces", request, &response); err != nil {
+	if err := c.postJSON(ctx, "/v1/reasoning/traces", request.wire(), &response); err != nil {
 		return response, fmt.Errorf("start reasoning trace: %w", err)
 	}
 	return response, nil
@@ -107,7 +142,7 @@ func (c *HTTPClient) AddReasoningStep(ctx context.Context, request ReasoningStep
 		return response, nil
 	}
 	path := fmt.Sprintf("/v1/reasoning/traces/%s/steps", request.TraceID)
-	if err := c.postJSON(ctx, path, request, &response); err != nil {
+	if err := c.postJSON(ctx, path, request.wire(), &response); err != nil {
 		return response, fmt.Errorf("add reasoning step: %w", err)
 	}
 	return response, nil
@@ -119,7 +154,7 @@ func (c *HTTPClient) RecordReasoningToolCall(ctx context.Context, request Reason
 		return response, nil
 	}
 	path := fmt.Sprintf("/v1/reasoning/steps/%s/tool-calls", request.StepID)
-	if err := c.postJSON(ctx, path, request, &response); err != nil {
+	if err := c.postJSON(ctx, path, request.wire(), &response); err != nil {
 		return response, fmt.Errorf("record reasoning tool call: %w", err)
 	}
 	return response, nil
@@ -131,7 +166,7 @@ func (c *HTTPClient) CompleteReasoningTrace(ctx context.Context, request Reasoni
 		return response, nil
 	}
 	path := fmt.Sprintf("/v1/reasoning/traces/%s/complete", request.TraceID)
-	if err := c.postJSON(ctx, path, request, &response); err != nil {
+	if err := c.postJSON(ctx, path, request.wire(), &response); err != nil {
 		return response, fmt.Errorf("complete reasoning trace: %w", err)
 	}
 	return response, nil

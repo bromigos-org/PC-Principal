@@ -224,7 +224,7 @@ gnosis POST /v1/reasoning/steps/step-1/tool-calls
     "prompt_empty": true
   },
   "status": "success",
-  "touched_entities": null
+  "touched_entities": []
 }
 gnosis POST /v1/skills
 {
@@ -252,7 +252,7 @@ gnosis POST /v1/reasoning/steps/step-1/tool-calls
     "skills_count": 0
   },
   "status": "success",
-  "touched_entities": null
+  "touched_entities": []
 }
 gnosis POST /v1/reasoning/traces/trace-1/steps
 {
@@ -313,7 +313,7 @@ gnosis POST /v1/reasoning/steps/step-2/tool-calls
     "reply_empty": false
   },
   "status": "success",
-  "touched_entities": null
+  "touched_entities": []
 }
 redis SET conversation:guild:guild-1:channel:thread-1 ex 86400
 [
@@ -368,7 +368,7 @@ gnosis POST /v1/reasoning/steps/step-2/tool-calls
     "sent": true
   },
   "status": "success",
-  "touched_entities": null
+  "touched_entities": []
 }
 gnosis POST /v1/messages
 {
@@ -405,7 +405,7 @@ gnosis POST /v1/reasoning/steps/step-2/tool-calls
     "stored": true
   },
   "status": "success",
-  "touched_entities": null
+  "touched_entities": []
 }
 gnosis POST /v1/messages
 {
@@ -442,7 +442,7 @@ gnosis POST /v1/reasoning/steps/step-2/tool-calls
     "stored": true
   },
   "status": "success",
-  "touched_entities": null
+  "touched_entities": []
 }
 gnosis POST /v1/reasoning/traces/trace-1/complete
 {

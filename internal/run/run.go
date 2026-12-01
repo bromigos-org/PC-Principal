@@ -14,6 +14,7 @@ import (
 	"github.com/bromigos-org/pc-principal/internal/memory"
 	"github.com/bromigos-org/pc-principal/internal/preflight"
 	"github.com/bromigos-org/pc-principal/internal/store"
+	"github.com/bromigos-org/pc-principal/internal/vent"
 	"github.com/bwmarrin/discordgo"
 	"github.com/joho/godotenv"
 )
@@ -131,16 +132,44 @@ func configureLiveMessageIngestion(client memory.Client, tenantID string) {
 	}
 }
 
+// liveMessageHandler records a message and answers it. A message in the vent
+// forum is only made anonymous: it is never recorded and never answered, so
+// neither its author nor its text reaches memory. Neither does a message in a
+// channel that cannot be looked up, since it may be in the vent forum.
 func liveMessageHandler(s *discordgo.Session, message *discordgo.MessageCreate) {
 	if message.Author == nil || message.Author.ID == s.State.User.ID || message.Author.Bot {
+		return
+	}
+	switch where, channel := commands.LocateVent(s, message); where {
+	case vent.Post:
+		commands.VentMessage(s, message, channel)
+		return
+	case vent.Forum:
+		return
+	case vent.Unknown:
+		log.Printf("Discord message in a channel that could not be looked up: not recorded, not answered")
 		return
 	}
 	ingestLiveMessage(message)
 	commands.BotMention(s, message)
 	commands.HeyThreadHandler(s, message)
-	commands.VentAnonymously(s, message)
-	commands.HandleThreadMessages(s, message)
 	commands.AmbientReply(s, message)
+}
+
+// privateChannel reports whether nothing about activity in this channel may
+// be recorded: a post in the vent forum, the forum itself, or a channel that
+// cannot be looked up. A direct message (no guild) is never private here.
+func privateChannel(s *discordgo.Session, guildID string, channelID string) bool {
+	if guildID == "" {
+		return false
+	}
+	where, _ := vent.Locate(vent.FromSession(s), channelID)
+	return where.Private()
+}
+
+// ventPost reports whether a thread is, or may be, a post in the vent forum.
+func ventPost(s *discordgo.Session, thread *discordgo.Channel) bool {
+	return vent.IsPost(vent.FromSession(s), thread)
 }
 
 func configureAmbientReplies() {
@@ -182,16 +211,25 @@ func liveChannelDeleteHandler(s *discordgo.Session, event *discordgo.ChannelDele
 }
 
 func liveThreadCreateHandler(s *discordgo.Session, event *discordgo.ThreadCreate) {
+	if ventPost(s, event.Channel) {
+		return
+	}
 	normalizer := liveNormalizer(s, discordevent.SourceMarkerLive)
 	ingestLiveTopology("thread create", normalizer.NormalizeThreadCreate(event.Channel))
 }
 
 func liveThreadUpdateHandler(s *discordgo.Session, event *discordgo.ThreadUpdate) {
+	if ventPost(s, event.Channel) {
+		return
+	}
 	normalizer := liveNormalizer(s, discordevent.SourceMarkerLive)
 	ingestLiveTopology("thread update", normalizer.NormalizeThreadUpdate(event.Channel, event.BeforeUpdate))
 }
 
 func liveThreadDeleteHandler(s *discordgo.Session, event *discordgo.ThreadDelete) {
+	if ventPost(s, event.Channel) {
+		return
+	}
 	normalizer := liveNormalizer(s, discordevent.SourceMarkerLive)
 	ingestLiveTopology("thread delete", normalizer.NormalizeThreadDelete(event.Channel))
 }
@@ -217,12 +255,17 @@ func liveMemberUpdateHandler(s *discordgo.Session, event *discordgo.GuildMemberU
 }
 
 func liveReactionAddHandler(s *discordgo.Session, event *discordgo.MessageReactionAdd) {
-	normalizer := liveNormalizer(s, discordevent.SourceMarkerLive)
-	ingestLiveTopology("reaction add", normalizer.NormalizeReactionAdd(event.MessageReaction, event.Member))
+	if !privateChannel(s, event.GuildID, event.ChannelID) {
+		normalizer := liveNormalizer(s, discordevent.SourceMarkerLive)
+		ingestLiveTopology("reaction add", normalizer.NormalizeReactionAdd(event.MessageReaction, event.Member))
+	}
 	commands.MessageReactionAdd(s, event)
 }
 
 func liveReactionRemoveHandler(s *discordgo.Session, event *discordgo.MessageReactionRemove) {
+	if privateChannel(s, event.GuildID, event.ChannelID) {
+		return
+	}
 	normalizer := liveNormalizer(s, discordevent.SourceMarkerLive)
 	ingestLiveTopology("reaction remove", normalizer.NormalizeReactionRemove(event.MessageReaction))
 }

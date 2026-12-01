@@ -8,6 +8,7 @@ import (
 
 	"github.com/bromigos-org/pc-principal/internal/discordevent"
 	"github.com/bromigos-org/pc-principal/internal/memory"
+	"github.com/bromigos-org/pc-principal/internal/vent"
 	"github.com/bwmarrin/discordgo"
 )
 
@@ -57,6 +58,9 @@ func startupGuild(s *discordgo.Session, readyGuild *discordgo.Guild) (*discordgo
 	guild := *readyGuild
 	guild.Channels = startupChannelsWithGuildID(readyGuild.ID, channels)
 	guild.Threads = startupChannelsWithGuildID(readyGuild.ID, threads.Threads)
+	// Posts in the vent forum are anonymous: they are left out of the
+	// snapshot, title, owner and all.
+	guild.Threads = vent.WithoutPosts(vent.FromMap(startupChannelMap(&guild)), guild.Threads)
 	guild.Roles = roles
 	guild.Members = members
 	return &guild, nil

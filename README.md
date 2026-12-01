@@ -55,17 +55,22 @@ Every command starts with a mention of the bot.
 | `@PC-Principal ping` | Replies "Pong!". |
 | `@PC-Principal hey <message>` | Asks the bot something. Same as a plain mention. |
 | `@PC-Principal chat <topic>` | Starts a threaded conversation on a topic. |
-| `@PC-Principal mpost #channel <message>` | Posts a message to a channel as the bot. |
-| `@PC-Principal mdelete <n>` | Deletes the last `n` messages in the channel. |
+| `@PC-Principal mpost #channel <message>` | Posts a message to a channel of the same server as the bot. Moderators only. |
+| `@PC-Principal mdelete <n>` | Deletes the last `n` messages in the channel, at most 100, and says how many it deleted. Moderators only. |
 
 A mention with no recognized command is treated as a conversation.
 
 If `ALLOWED_ROLES` is set, only members with one of those roles get a reply
 from mentions and threads. If it is empty, everyone does.
 
-`mpost` and `mdelete` have no permission check of their own. With
-`ALLOWED_ROLES` empty, any member can use them. Set `ALLOWED_ROLES` on any
-server you don't fully trust.
+`mpost` and `mdelete` are for moderators, whatever `ALLOWED_ROLES` says. A
+moderator is a member who holds a role listed in `MODERATOR_ROLES`, or who
+has Discord's Manage Messages permission in the channel the command acts on
+(for `mpost`, the channel it posts to; in a thread, the channel the thread
+belongs to). The server owner always qualifies. Everyone else gets a short
+refusal. Neither command works from a direct message or into another
+server. A post by `mpost` pings @everyone, @here or roles only when its
+author may do that in that channel; otherwise it pings only people it names.
 
 ## How it works
 
@@ -204,6 +209,7 @@ not in `.env`.
 | `LITELLM_API_KEY` | none | API key for that endpoint. |
 | `DRAGONFLY_ADDR` | none | `host:port` of Dragonfly or Redis. |
 | `ALLOWED_ROLES` | empty | Comma-separated role IDs allowed to talk to the bot. |
+| `MODERATOR_ROLES` | empty | Comma-separated role IDs whose members may use `mpost` and `mdelete` in any channel of the server. Others need Manage Messages in the channel. |
 
 ### Memory
 

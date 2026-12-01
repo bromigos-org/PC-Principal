@@ -390,7 +390,7 @@ discord POST /users/@me/channels
   -> 200
 discord POST /channels/dm-9/messages
 {
-  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot.\n",
+  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel (at most 100). Moderators only.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot. Moderators only.\n",
   "embeds": null,
   "tts": false,
   "components": null,
@@ -440,7 +440,7 @@ discord POST /users/@me/channels
   -> 200
 discord POST /channels/dm-9/messages
 {
-  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot.\n",
+  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel (at most 100). Moderators only.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot. Moderators only.\n",
   "embeds": null,
   "tts": false,
   "components": null,
@@ -449,7 +449,7 @@ discord POST /channels/dm-9/messages
   -> 500
 discord POST /channels/dm-9/messages
 {
-  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot.\n",
+  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel (at most 100). Moderators only.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot. Moderators only.\n",
   "embeds": null,
   "tts": false,
   "components": null,
@@ -458,7 +458,7 @@ discord POST /channels/dm-9/messages
   -> 500
 discord POST /channels/dm-9/messages
 {
-  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot.\n",
+  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel (at most 100). Moderators only.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot. Moderators only.\n",
   "embeds": null,
   "tts": false,
   "components": null,
@@ -467,7 +467,7 @@ discord POST /channels/dm-9/messages
   -> 500
 discord POST /channels/dm-9/messages
 {
-  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot.\n",
+  "content": "**Available commands:**\n• `@PC-Principal chat \u003ctopic\u003e` — Start a persistent threaded conversation with PC Principal on a topic.\n• `@PC-Principal mdelete \u003cn\u003e` — Delete the last N messages in this channel (at most 100). Moderators only.\n• `@PC-Principal help` — Display this help message.\n• `@PC-Principal hey \u003cmessage\u003e` — Ask PC Principal something.\n• `@PC-Principal ping` — Test the bot's responsiveness.\n• `@PC-Principal mpost #channel \u003cmessage\u003e` — Post a message to a channel as the bot. Moderators only.\n",
   "embeds": null,
   "tts": false,
   "components": null,

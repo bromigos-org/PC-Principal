@@ -53,10 +53,7 @@ func TestLiveThreadLifecycleHandler_ingests_archive_state(t *testing.T) {
 	memoryClient := &fakeLiveMemoryClient{}
 	configureLiveMessageIngestion(memoryClient, "tenant-1")
 	t.Cleanup(func() { configureLiveMessageIngestion(memory.NewClient(memory.Config{}, nil), "bromigos") })
-	s, err := discordgo.New("Bot test")
-	if err != nil {
-		t.Fatalf("new discord session: %v", err)
-	}
+	s := runSession(t)
 	thread := &discordgo.Channel{ID: "thread-1", GuildID: "guild-1", Name: "thread", ParentID: "channel-1", Type: discordgo.ChannelTypeGuildPublicThread, ThreadMetadata: &discordgo.ThreadMetadata{Archived: true, AutoArchiveDuration: 1440, Locked: true}}
 
 	// When

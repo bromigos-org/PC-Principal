@@ -7,6 +7,7 @@ import (
 
 	"github.com/bromigos-org/pc-principal/internal/discordevent"
 	"github.com/bromigos-org/pc-principal/internal/memory"
+	"github.com/bromigos-org/pc-principal/internal/vent"
 	"github.com/bwmarrin/discordgo"
 )
 
@@ -19,6 +20,9 @@ func (w Worker) guildTopology(ctx context.Context, guildID string) ([]*discordgo
 	if err != nil {
 		return nil, nil, fmt.Errorf("list guild %s active threads: %w", guildID, err)
 	}
+	// Posts in the vent forum are anonymous: neither the threads nor their
+	// messages are backfilled.
+	threads = vent.WithoutPosts(vent.FromMap(channelMap(channels, threads)), threads)
 	return channels, threads, nil
 }
 

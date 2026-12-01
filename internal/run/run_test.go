@@ -178,13 +178,24 @@ func runSessionAndMessage(t *testing.T, content string) (*discordgo.Session, *di
 	return s, message
 }
 
+// runSession is a Discord session that never reaches Discord: every request
+// fails unless a test gives it its own client. Its state knows one guild with
+// one text channel, as the gateway's guild data would.
 func runSession(t *testing.T) *discordgo.Session {
 	t.Helper()
 	s, err := discordgo.New("Bot test")
 	if err != nil {
 		t.Fatalf("new discord session: %v", err)
 	}
+	s.Client = &http.Client{Transport: runRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return nil, errors.New("tests never call Discord: " + req.Method + " " + req.URL.Path)
+	})}
 	s.State.User = &discordgo.User{ID: "bot-1", Username: "PC Principal", Bot: true}
+	if err := s.State.GuildAdd(&discordgo.Guild{ID: "guild-1", Channels: []*discordgo.Channel{
+		{ID: "channel-1", GuildID: "guild-1", Name: "general", Type: discordgo.ChannelTypeGuildText},
+	}}); err != nil {
+		t.Fatalf("add test guild to state: %v", err)
+	}
 	return s
 }
 

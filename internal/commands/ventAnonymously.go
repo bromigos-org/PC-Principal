@@ -3,96 +3,68 @@ package commands
 import (
 	"log"
 
+	"github.com/bromigos-org/pc-principal/internal/vent"
 	"github.com/bwmarrin/discordgo"
 )
 
-const ventChannelName = "vent-anonymously"
+// noMentions lets a reposted vent message ping nobody, whatever it says.
+var noMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
 
-// Use a map to track the IDs of threads recreated by the bot for anonymity.
-// TODO: Use a database to store this information instead of an in-memory map.
-var anonymousThreads = make(map[string]bool)
+// LocateVent places the channel a message was written in. A direct message is
+// never in the vent forum and needs no lookup.
+func LocateVent(s *discordgo.Session, m *discordgo.MessageCreate) (vent.Where, *discordgo.Channel) {
+	if m == nil || m.Message == nil || m.GuildID == "" {
+		return vent.Elsewhere, nil
+	}
+	return vent.Locate(vent.FromSession(s), m.ChannelID)
+}
 
-// VentAnonymously is a handler for messages in the vent-anonymously channel
-func VentAnonymously(s *discordgo.Session, m *discordgo.MessageCreate) {
-	// Ignore messages created by the bot itself
+// VentMessage makes a message in the vent forum anonymous. post is the thread
+// it was written in, as LocateVent returned it.
+//
+// A post a member started is deleted and started again by the bot with the
+// same title and text. A reply in a post the bot started is deleted and
+// posted again as "Anonymous: ...". Which posts are the bot's is read from
+// the forum (the bot owns the threads it started), so it holds after a
+// restart. When Discord does not say who started a post, its replies are
+// still posted again, and the post itself is never deleted.
+func VentMessage(s *discordgo.Session, m *discordgo.MessageCreate, post *discordgo.Channel) {
+	if s == nil || s.State == nil || s.State.User == nil || m == nil || m.Author == nil || post == nil {
+		return
+	}
 	if m.Author.ID == s.State.User.ID {
 		return
 	}
-
-	channel, err := s.Channel(m.ChannelID)
-	if err != nil {
-		log.Printf("Error retrieving channel: %v\n", err)
-		return
-	}
-
-	// Check if the message was posted in a thread under the vent-anonymously channel
-	if isThreadUnderVentChannel(s, channel) {
-		parentChannel, err := s.Channel(channel.ParentID)
-		if err != nil {
-			log.Printf("Error retrieving parent channel: %v\n", err)
-			return
-		}
-
-		if _, managed := anonymousThreads[channel.ID]; !managed {
-			// Delete the original thread
-			_, err = s.ChannelDelete(channel.ID)
-			if err != nil {
-				log.Printf("Error deleting original thread: %v\n", err)
-				return
-			}
-
-			threadStart := discordgo.ThreadStart{
-				Name: channel.Name,
-			}
-
-			// Define thread creation parameters for the new anonymous thread
-			threadCreateData := discordgo.MessageSend{
-				Content: m.Content,
-			}
-
-			// Recreate the thread anonymously
-			newThread, err := s.ForumThreadStartComplex(parentChannel.ID, &threadStart, &threadCreateData)
-			if err != nil {
-				log.Printf("Error creating new anonymous thread: %v\n", err)
-				return
-			}
-
-			// Mark the new thread as managed
-			anonymousThreads[newThread.ID] = true
-		}
+	switch vent.Owner(post, s.State.User.ID) {
+	case vent.ByMember:
+		repostVentPost(s, m, post)
+	case vent.ByBot:
+		repostVentReply(s, m)
+	default:
+		log.Printf("vent: the owner of a post is unknown; reposting the message as a reply")
+		repostVentReply(s, m)
 	}
 }
 
-// HandleThreadMessages is a handler for messages in threads under the vent-anonymously channel
-func HandleThreadMessages(s *discordgo.Session, m *discordgo.MessageCreate) {
-	// Ignore messages created by the bot itself or messages not in anonymous threads
-	if m.Author.ID == s.State.User.ID || !anonymousThreads[m.ChannelID] {
+func repostVentPost(s *discordgo.Session, m *discordgo.MessageCreate, post *discordgo.Channel) {
+	if _, err := s.ChannelDelete(post.ID); err != nil {
+		log.Printf("vent: could not delete a member's post: %v", err)
 		return
 	}
-
-	// Delete the original message
-	err := s.ChannelMessageDelete(m.ChannelID, m.ID)
-	if err != nil {
-		log.Printf("Error deleting message: %v\n", err)
-		return
-	}
-
-	// Repost the message content as the bot in the same thread
-	_, err = s.ChannelMessageSend(m.ChannelID, "Anonymous: "+m.Content)
-	if err != nil {
-		log.Printf("Error reposting message as bot: %v\n", err)
+	start := discordgo.ThreadStart{Name: post.Name}
+	first := discordgo.MessageSend{Content: m.Content, AllowedMentions: noMentions}
+	if _, err := s.ForumThreadStartComplex(post.ParentID, &start, &first); err != nil {
+		log.Printf("vent: could not post anonymously: %v", err)
 	}
 }
 
-// isThreadUnderVentChannel checks if a thread is under the vent-anonymously channel
-func isThreadUnderVentChannel(s *discordgo.Session, channel *discordgo.Channel) bool {
-	if channel.Type != discordgo.ChannelTypeGuildPublicThread && channel.Type != discordgo.ChannelTypeGuildPrivateThread {
-		return false
+func repostVentReply(s *discordgo.Session, m *discordgo.MessageCreate) {
+	if err := s.ChannelMessageDelete(m.ChannelID, m.ID); err != nil {
+		log.Printf("vent: could not delete a reply: %v", err)
+		return
 	}
-	parentChannel, err := s.Channel(channel.ParentID)
-	if err != nil {
-		log.Printf("Error retrieving parent channel: %v\n", err)
-		return false
+	reply := discordgo.MessageSend{Content: "Anonymous: " + m.Content, AllowedMentions: noMentions}
+	if _, err := s.ChannelMessageSendComplex(m.ChannelID, &reply); err != nil {
+		log.Printf("vent: could not post a reply anonymously: %v", err)
 	}
-	return parentChannel.Name == ventChannelName
 }

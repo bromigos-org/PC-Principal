@@ -30,12 +30,18 @@ keeps far less: see [BRODEC](#brodec).
   creates a personal voice channel. The bot deletes it when it empties.
 - **Anonymous venting.** A post in the `vent-anonymously` forum is deleted
   and reposted by the bot. Replies in that post are reposted as "Anonymous".
-  The bot forgets which posts it owns when it restarts.
+  Reposts ping nobody. The bot tells its anonymous posts by their owner (it
+  owns the posts it made), so this holds across restarts. Nothing in the
+  forum is ever sent to gnosis: no message, reaction, attachment, link or
+  post, live, in the startup snapshot or in backfill, and the bot does not
+  answer there. A message in a channel the bot cannot look up is treated the
+  same way, since it may be in the forum.
 - **Ambient replies.** The bot can join a conversation without being
   mentioned. This is off by default and rate-limited when on.
 - **Event ingestion.** The bot sends Discord activity to gnosis as structured
   events. This covers messages, reactions, channels, threads, roles, members,
-  links and attachments. It does this whether or not it replies.
+  links and attachments. It does this whether or not it replies. The
+  `vent-anonymously` forum's posts are left out (see above).
 - **History backfill.** On startup the bot can import older channel history
   into gnosis. This is off by default.
 
@@ -506,6 +512,7 @@ reconnect messages are logged as they happen.
 | `internal/memory/` | HTTP client for gnosis. |
 | `internal/discordevent/` | Turns Discord events into gnosis events. |
 | `internal/backfill/` | History backfill worker. |
+| `internal/vent/` | Which channels are the anonymous vent forum and its posts, read from Discord itself. |
 | `internal/ambient/` | Ambient reply rules and rate limits. |
 | `internal/llm/` | Chat completions client. |
 | `internal/store/` | Dragonfly-backed conversation history. |

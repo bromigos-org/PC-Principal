@@ -557,10 +557,10 @@ gnosis POST /v1/reasoning/traces/trace-2/complete
   }
 }
 redis EXISTS conversation:channel-1 -> 0
-log: gnosis combined context recall failed: get combined memory context: gnosis request: gnosis returned 500 (server)
-log: gnosis skill list failed: list memory skills: gnosis request: gnosis returned 500 (server)
-log: gnosis user write failed: write memory message: gnosis request: gnosis returned 500 (server)
-log: gnosis assistant write failed: write memory message: gnosis request: gnosis returned 500 (server)
+log: ECHOMANCER combined context recall failed: get combined memory context: ECHOMANCER request: ECHOMANCER returned 500 (server)
+log: ECHOMANCER skill list failed: list memory skills: ECHOMANCER request: ECHOMANCER returned 500 (server)
+log: ECHOMANCER user write failed: write memory message: ECHOMANCER request: ECHOMANCER returned 500 (server)
+log: ECHOMANCER assistant write failed: write memory message: ECHOMANCER request: ECHOMANCER returned 500 (server)
 === reasoning trace cannot start
 discord GET /applications/bot-1/emojis
   -> 200
@@ -720,7 +720,7 @@ gnosis POST /v1/messages
   "content": "Untraced, bro."
 }
 redis EXISTS conversation:channel-1 -> 0
-log: gnosis reasoning trace start failed: start reasoning trace: gnosis request: gnosis returned 500 (server)
+log: ECHOMANCER reasoning trace start failed: start reasoning trace: ECHOMANCER request: ECHOMANCER returned 500 (server)
 === reasoning steps and completion fail
 discord GET /applications/bot-1/emojis
   -> 200
@@ -955,9 +955,9 @@ gnosis POST /v1/reasoning/traces/trace-3/complete
 }
   -> 500
 redis EXISTS conversation:channel-1 -> 0
-log: gnosis reasoning step failed: add reasoning step: gnosis request: gnosis returned 500 (server)
-log: gnosis reasoning step failed: add reasoning step: gnosis request: gnosis returned 500 (server)
-log: gnosis reasoning trace complete failed: complete reasoning trace: gnosis request: gnosis returned 500 (server)
+log: ECHOMANCER reasoning step failed: add reasoning step: ECHOMANCER request: ECHOMANCER returned 500 (server)
+log: ECHOMANCER reasoning step failed: add reasoning step: ECHOMANCER request: ECHOMANCER returned 500 (server)
+log: ECHOMANCER reasoning trace complete failed: complete reasoning trace: ECHOMANCER request: ECHOMANCER returned 500 (server)
 === Discord send fails
 discord GET /applications/bot-1/emojis
   -> 200

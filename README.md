@@ -8,9 +8,10 @@ PC-Principal is the Bromigos Discord bot. It is written in Go on top of
 [discordgo](https://github.com/bwmarrin/discordgo).
 
 It chats with members through an OpenAI-compatible LLM endpoint. It remembers
-conversations through [gnosis](https://github.com/bromigos-org/gnosis), the
-Bromigos memory service. It also runs a few community helpers, such as
-temporary voice channels and an anonymous vent channel.
+conversations through [ECHOMANCER](https://github.com/bromigos-org/echomancer),
+the Bromigos memory service, an open-source project of its own. It also runs
+a few community helpers, such as temporary voice channels and an anonymous
+vent channel.
 
 The same program can run in BRODEC rooms instead of on Discord. There it
 keeps far less: see [BRODEC](#brodec).
@@ -32,18 +33,18 @@ keeps far less: see [BRODEC](#brodec).
   and reposted by the bot. Replies in that post are reposted as "Anonymous".
   Reposts ping nobody. The bot tells its anonymous posts by their owner (it
   owns the posts it made), so this holds across restarts. Nothing in the
-  forum is ever sent to gnosis: no message, reaction, attachment, link or
+  forum is ever sent to ECHOMANCER: no message, reaction, attachment, link or
   post, live, in the startup snapshot or in backfill, and the bot does not
   answer there. A message in a channel the bot cannot look up is treated the
   same way, since it may be in the forum.
 - **Ambient replies.** The bot can join a conversation without being
   mentioned. This is off by default and rate-limited when on.
-- **Event ingestion.** The bot sends Discord activity to gnosis as structured
+- **Event ingestion.** The bot sends Discord activity to ECHOMANCER as structured
   events. This covers messages, reactions, channels, threads, roles, members,
   links and attachments. It does this whether or not it replies. The
   `vent-anonymously` forum's posts are left out (see above).
 - **History backfill.** On startup the bot can import older channel history
-  into gnosis. This is off by default.
+  into ECHOMANCER. This is off by default.
 
 ### Commands
 
@@ -81,14 +82,14 @@ flowchart LR
     Bot[PC-Principal]
     Dragonfly[(Dragonfly or Redis)]
     LLM[LLM endpoint]
-    Gnosis[gnosis HTTP API]
+    Echomancer[ECHOMANCER HTTP API]
     Neo4j[(Neo4j)]
 
     Discord --> Bot
     Bot --> Dragonfly
     Bot --> LLM
-    Bot --> Gnosis
-    Gnosis --> Neo4j
+    Bot --> Echomancer
+    Echomancer --> Neo4j
 ```
 
 - **Discord** delivers messages and server events to the bot.
@@ -99,13 +100,13 @@ flowchart LR
 - **Dragonfly** keeps short-term state. That covers the last 40 messages of
   each channel and thread, ambient reply state and backfill cursors. History
   expires after 24 hours idle. Any Redis-compatible server works.
-- **gnosis** stores and recalls long-term memory. The bot only talks to it
+- **ECHOMANCER** stores and recalls long-term memory. The bot only talks to it
   over HTTP. It never connects to Neo4j itself.
 
 ### Memory boundary
 
-The bot captures Discord context and assembles prompts. gnosis owns memory
-policy. That means gnosis decides scope, redaction and what is safe to recall.
+The bot captures Discord context and assembles prompts. ECHOMANCER owns memory
+policy. That means ECHOMANCER decides scope, redaction and what is safe to recall.
 
 For each conversation turn the bot does the following.
 
@@ -113,20 +114,20 @@ For each conversation turn the bot does the following.
    guild and channel.
 2. It sends one `POST /v1/memory/context` request with that scope and the
    user's message.
-3. gnosis returns labeled sections such as `short_term`, `long_term` and
-   `reasoning`. The bot renders them in the order gnosis returns them, under
+3. ECHOMANCER returns labeled sections such as `short_term`, `long_term` and
+   `reasoning`. The bot renders them in the order ECHOMANCER returns them, under
    `Relevant reviewed memory context:`.
-4. If gnosis returns no `short_term` section, the bot adds recent history from
+4. If ECHOMANCER returns no `short_term` section, the bot adds recent history from
    Dragonfly instead.
 5. After it replies, the bot writes the user turn and its own turn back to
-   gnosis.
+   ECHOMANCER.
 
 ```mermaid
 sequenceDiagram
     participant U as Discord user
     participant B as PC-Principal
     participant D as Dragonfly
-    participant G as gnosis
+    participant G as ECHOMANCER
     participant L as LLM
 
     U->>B: Mention or thread message
@@ -146,8 +147,8 @@ stay scoped to the one user.
 Reviewed skills are a separate prompt section. They are never mixed into
 memory recall.
 
-The bot also records reasoning traces through gnosis. A trace is a lifecycle
-record of start, steps, tool calls and completion. gnosis keeps raw reasoning
+The bot also records reasoning traces through ECHOMANCER. A trace is a lifecycle
+record of start, steps, tool calls and completion. ECHOMANCER keeps raw reasoning
 text out of recall.
 
 ### When something is down
@@ -156,7 +157,7 @@ The bot degrades instead of crashing.
 
 | Missing piece | What happens |
 |---|---|
-| gnosis | Replies go out without long-term memory. Writes are logged and skipped. |
+| ECHOMANCER | Replies go out without long-term memory. Writes are logged and skipped. |
 | Dragonfly | History does not persist, and `chat` threads get no follow-ups. Ambient replies and backfill are skipped. |
 | LLM endpoint | The bot replies with an error message in the channel. |
 | `DISCORD_BOT_TOKEN` | The bot logs a warning and exits. |
@@ -171,7 +172,7 @@ You need:
 - A Discord bot token. In the Discord developer portal, turn on the Message
   Content, Server Members and Presence intents.
 - An OpenAI-compatible chat endpoint and its API key.
-- Optionally, a Dragonfly or Redis server, and a gnosis instance.
+- Optionally, a Dragonfly or Redis server, and an ECHOMANCER instance.
 
 Put your settings in a `.env` file at the repo root. The bot loads it on
 startup, and git ignores it.
@@ -215,20 +216,26 @@ not in `.env`.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GNOSIS_ENABLED` | `false` | Turns on gnosis recall, write-back and event ingestion. |
-| `GNOSIS_SERVICE_URL` | none | Base URL of the gnosis API. |
-| `GNOSIS_SERVICE_TOKEN` | none | Bearer token for gnosis. |
-| `GNOSIS_TENANT_ID` | `bromigos` | Tenant the bot reads and writes under. |
+| `ECHOMANCER_ENABLED` | `false` | Turns on ECHOMANCER recall, write-back and event ingestion. |
+| `ECHOMANCER_SERVICE_URL` | none | Base URL of the ECHOMANCER API. |
+| `ECHOMANCER_SERVICE_TOKEN` | none | Bearer token for ECHOMANCER. |
+| `ECHOMANCER_TENANT_ID` | `bromigos` | Tenant the bot reads and writes under. |
 
-Memory stays off unless all three of `GNOSIS_ENABLED`, `GNOSIS_SERVICE_URL`
-and `GNOSIS_SERVICE_TOKEN` are set.
+Memory stays off unless the enable flag is `true` and a service URL and
+token are set. Each of the three can come from its new `ECHOMANCER` name or
+from its old name below.
+
+The names these settings had before the memory service was renamed,
+`GNOSIS_ENABLED`, `GNOSIS_SERVICE_URL`, `GNOSIS_SERVICE_TOKEN`,
+`GNOSIS_TENANT_ID` and `DISCORD_HISTORY_BACKFILL_GNOSIS_BATCH_SIZE`, still
+work. Each is read only when its new `ECHOMANCER` name is unset or empty.
 
 ### Optional features
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `DISCORD_AMBIENT_REPLIES_ENABLED` | `false` | Lets the bot reply without a mention. Needs Dragonfly. |
-| `DISCORD_HISTORY_BACKFILL_ENABLED` | `false` | Imports channel history into gnosis on startup. Needs Dragonfly. |
+| `DISCORD_HISTORY_BACKFILL_ENABLED` | `false` | Imports channel history into ECHOMANCER on startup. Needs Dragonfly. |
 | `DISCORD_ATTACHMENT_COPY_ENABLED` | `false` | Copies attachment files to S3 storage, not just their metadata. |
 
 ### History backfill tuning
@@ -238,19 +245,19 @@ and `GNOSIS_SERVICE_TOKEN` are set.
 | `DISCORD_HISTORY_BACKFILL_AGENT_ID` | `pc-principal` |
 | `DISCORD_HISTORY_BACKFILL_MAX_CHANNELS` | `25` |
 | `DISCORD_HISTORY_BACKFILL_MAX_MESSAGES_PER_CHANNEL` | `500` |
-| `DISCORD_HISTORY_BACKFILL_GNOSIS_BATCH_SIZE` | `25` (at most `100`) |
+| `DISCORD_HISTORY_BACKFILL_ECHOMANCER_BATCH_SIZE` | `25` (at most `100`) |
 | `DISCORD_HISTORY_BACKFILL_REQUEST_DELAY` | `250ms` |
 | `DISCORD_HISTORY_BACKFILL_BACKOFF` | `1s` |
 | `DISCORD_HISTORY_BACKFILL_MAX_ATTEMPTS` | `3` |
 
-### How events reach gnosis
+### How events reach ECHOMANCER
 
-Events go to `POST /v1/events/batch`, at most 100 per request. gnosis handles
+Events go to `POST /v1/events/batch`, at most 100 per request. ECHOMANCER handles
 the events of a batch one after another, so a larger batch needs longer.
 
 - **Live events** (a message, a reaction, a channel or member change) are
-  sent once, with the same 5 second timeout as every other gnosis call. A slow
-  gnosis never holds up a reply.
+  sent once, with the same 5 second timeout as every other ECHOMANCER call. A slow
+  ECHOMANCER never holds up a reply.
 - **The startup snapshot and the history backfill** send batches of 25. A
   batch is allowed 5 seconds plus 1 second for every event after the first.
   A batch that times out or hits a server error is sent again, up to 3
@@ -258,7 +265,7 @@ the events of a batch one after another, so a larger batch needs longer.
   snapshot or backfill run is dropped and picked up on the next start.
 
 Sending a batch again is safe. Every event carries an idempotency key, and
-gnosis answers `duplicate` for the events it already has, including those of
+ECHOMANCER answers `duplicate` for the events it already has, including those of
 a request the bot had stopped waiting for.
 
 ### Attachment copy
@@ -328,8 +335,8 @@ This is what the code does. The PRIVACY button says the same in the room.
   what he answered: at most 12 messages, erased 2 hours after the last one.
   Discord keeps 40 messages for 24 hours. A message you replied to is shown
   to the model for that one answer and is not kept.
-- **No long-term memory.** gnosis is never called in this mode. The memory
-  settings are not even read, so nothing here knows where gnosis is or holds
+- **No long-term memory.** ECHOMANCER is never called in this mode. The memory
+  settings are not even read, so nothing here knows where ECHOMANCER is or holds
   a token for it. Nothing is ingested,
   nothing is backfilled, and nothing crosses between rooms or between BRODEC
   and Discord. The store keys differ too: `conversation:brodec:...` and
@@ -377,7 +384,8 @@ model is never called. With all three lists empty he answers nobody.
 `LITELLM_BASE_URL`, `LITELLM_API_KEY` and `DRAGONFLY_ADDR` mean what they
 mean on Discord. `DRAGONFLY_ADDR` is required here: the short context, the
 polls and the once-a-day line are kept there. `DISCORD_BOT_TOKEN`,
-`ALLOWED_ROLES` and every `GNOSIS_*` and `DISCORD_*` setting are ignored.
+`ALLOWED_ROLES` and every memory (`ECHOMANCER_*`, or the old `GNOSIS_*`) and
+`DISCORD_*` setting are ignored.
 
 The token of the gateway's local API is a secret. It stays in the gateway's
 data directory and is never put in the environment.
@@ -430,7 +438,7 @@ The main test areas are listed below.
 - `internal/characterization/` compares what the bot does for fixed messages
   with recorded transcripts. A change that is meant to leave Discord
   behaviour alone must leave them untouched.
-- `internal/memory/` covers the gnosis client contract.
+- `internal/memory/` covers the ECHOMANCER client contract.
 - `internal/backfill/`, `internal/run/` and `internal/discordevent/` cover
   event capture and backfill.
 
@@ -456,9 +464,9 @@ CI lives in `.github/workflows/ci-tests.yml`.
 The production bot runs on Kubernetes and tracks the `latest` tag. **Merging to
 `main` deploys.** Add `[skip ci]` to a docs-only commit to skip the build.
 
-Keep new features behind their flags until gnosis is ready for them. To roll
+Keep new features behind their flags until ECHOMANCER is ready for them. To roll
 back, revert the smallest change and push. If a memory change needs backing
-out, revert the bot and gnosis together.
+out, revert the bot and ECHOMANCER together.
 
 ## Health checks
 
@@ -515,8 +523,8 @@ reconnect messages are logged as they happen.
 | `internal/brodec/` | The BRODEC front end: the signed event endpoint, the client of the gateway's local API, allowlists, `/help`, `/ping` and `/poll`. |
 | `brodec/commands.json` | The commands manifest for the BRODEC developer portal. |
 | `internal/characterization/` | Recorded transcripts of the Discord conversation paths, as tests. |
-| `internal/memory/` | HTTP client for gnosis. |
-| `internal/discordevent/` | Turns Discord events into gnosis events. |
+| `internal/memory/` | HTTP client for ECHOMANCER. |
+| `internal/discordevent/` | Turns Discord events into ECHOMANCER events. |
 | `internal/backfill/` | History backfill worker. |
 | `internal/vent/` | Which channels are the anonymous vent forum and its posts, read from Discord itself. |
 | `internal/ambient/` | Ambient reply rules and rate limits. |

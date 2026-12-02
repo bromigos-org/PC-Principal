@@ -3,8 +3,9 @@
 //
 // The tests drive the exported Discord handlers with fixed messages and
 // record, in order, everything the bot does in answer: each Discord REST
-// request, each chat-completion request, each gnosis request, each read and
-// write of the conversation history, each change of the ambient session, and
+// request, each chat-completion request, each request to the memory service
+// ECHOMANCER (labelled "gnosis" in the record), each read and write of the
+// conversation history, each change of the ambient session, and
 // each log line. The record is compared with a golden file under testdata.
 //
 // The golden files were written from the code as it was before the bot's

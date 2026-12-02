@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	// MaxEventBatchSize is the most events gnosis accepts in one request.
+	// MaxEventBatchSize is the most events ECHOMANCER accepts in one request.
 	MaxEventBatchSize = 100
-	// DefaultEventBatchSize keeps one request short. gnosis handles the
+	// DefaultEventBatchSize keeps one request short. ECHOMANCER handles the
 	// events of a batch one after another, so a smaller batch finishes
 	// sooner and less is in doubt when a request fails.
 	DefaultEventBatchSize     = 25
@@ -60,8 +60,8 @@ func (c BatchIngestConfig) withDefaults() BatchIngestConfig {
 type BatchIngestSummary struct {
 	// Events is the number of events in batches that succeeded.
 	Events int
-	// Accepted and Duplicates count the per-event answers from gnosis. A
-	// duplicate is an event gnosis already had under the same idempotency
+	// Accepted and Duplicates count the per-event answers from ECHOMANCER. A
+	// duplicate is an event ECHOMANCER already had under the same idempotency
 	// key, which is the normal answer when a batch is sent again.
 	Accepted   int
 	Duplicates int
@@ -71,18 +71,18 @@ type BatchIngestSummary struct {
 	Retries int
 }
 
-// IngestEventsInBatches sends events to gnosis in batches, in order.
+// IngestEventsInBatches sends events to ECHOMANCER in batches, in order.
 //
 // A batch that fails for a reason that may pass (a timeout, a server error,
 // a network error) is sent again after a growing wait, up to
 // config.MaxAttempts times. Sending a batch again is safe: every event
-// carries an idempotency key, and gnosis answers "duplicate" for the events
+// carries an idempotency key, and ECHOMANCER answers "duplicate" for the events
 // of an earlier attempt that did land, even though the client had given up
 // on that attempt.
 //
 // It stops at the first batch that cannot be delivered and returns the error
 // with the summary of what went through before it. The remaining batches are
-// not sent, so a struggling gnosis is not handed more work.
+// not sent, so a struggling ECHOMANCER is not handed more work.
 func IngestEventsInBatches(ctx context.Context, client EventIngester, events []ClientEvent, config BatchIngestConfig) (BatchIngestSummary, error) {
 	config = config.withDefaults()
 	var summary BatchIngestSummary
@@ -137,8 +137,8 @@ func retryBackoff(base time.Duration, attempt int) time.Duration {
 	return base << min(attempt-1, maxBatchRetryBackoffSteps)
 }
 
-// IsTransient reports whether a failed gnosis call is worth sending again:
-// timeouts, server errors and network errors are, while a request gnosis
+// IsTransient reports whether a failed ECHOMANCER call is worth sending again:
+// timeouts, server errors and network errors are, while a request ECHOMANCER
 // refused (unauthorized, invalid, partly rejected) is not. An error that did
 // not come from the client counts as transient.
 func IsTransient(err error) bool {

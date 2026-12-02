@@ -8,7 +8,7 @@ import (
 	"github.com/bromigos-org/pc-principal/internal/memory"
 )
 
-// These names go to gnosis in the reasoning trace of every answer. They say
+// These names go to ECHOMANCER in the reasoning trace of every answer. They say
 // Discord because Discord is the only front end so far, and they are kept
 // as they were so that the traces already stored and the ones written from
 // now on read the same.
@@ -50,7 +50,7 @@ func (c *Conversation) startReasoningTrace(ctx context.Context, in Inbound, scop
 		},
 	})
 	if err != nil {
-		log.Printf("gnosis reasoning trace start failed: %v", err)
+		log.Printf("ECHOMANCER reasoning trace start failed: %v", err)
 		return conversationReasoningTrace{}
 	}
 	if strings.TrimSpace(response.TraceID) == "" {
@@ -72,7 +72,7 @@ func (t *conversationReasoningTrace) recordStep(ctx context.Context, action stri
 		Metadata:    metadata,
 	})
 	if err != nil {
-		log.Printf("gnosis reasoning step failed: %v", err)
+		log.Printf("ECHOMANCER reasoning step failed: %v", err)
 		return
 	}
 	t.nextStep++
@@ -96,7 +96,7 @@ func (t *conversationReasoningTrace) recordToolCall(ctx context.Context, toolNam
 		request.Error = "operation failed"
 	}
 	if _, err := t.memory.RecordReasoningToolCall(ctx, request); err != nil {
-		log.Printf("gnosis reasoning tool call failed: %v", err)
+		log.Printf("ECHOMANCER reasoning tool call failed: %v", err)
 	}
 }
 
@@ -111,6 +111,6 @@ func (t conversationReasoningTrace) complete(ctx context.Context, outcome string
 		Success:  &success,
 		Metadata: metadata,
 	}); err != nil {
-		log.Printf("gnosis reasoning trace complete failed: %v", err)
+		log.Printf("ECHOMANCER reasoning trace complete failed: %v", err)
 	}
 }

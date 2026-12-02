@@ -22,9 +22,9 @@ import (
 const pcPrincipalAgentID = "pc-principal"
 
 // liveEventIngest sends the events of one live Discord event once, with the
-// short timeout every other gnosis call has. A live event is not retried and
+// short timeout every other ECHOMANCER call has. A live event is not retried and
 // not given longer: its handler may still have a command or a reply to get
-// to, and a slow gnosis must not hold that up.
+// to, and a slow ECHOMANCER must not hold that up.
 var liveEventIngest = memory.BatchIngestConfig{BatchSize: memory.DefaultEventBatchSize, MaxAttempts: 1, RequestTimeout: 5 * time.Second}
 
 var (
@@ -191,7 +191,7 @@ func ingestLiveMessage(message *discordgo.MessageCreate) {
 	ctx := context.Background()
 	normalizer := discordevent.New(discordevent.Config{TenantID: liveMemoryTenantID, AgentID: pcPrincipalAgentID, SourceMarker: discordevent.SourceMarkerLive, ObservedAt: time.Now().UTC(), AttachmentCopy: liveAttachmentCopyConfig})
 	if _, err := memory.IngestEventsInBatches(ctx, liveMemory, normalizer.NormalizeMessageCreateWithContext(ctx, message.Message), liveEventIngest); err != nil {
-		log.Printf("gnosis live message ingest failed: %v", err)
+		log.Printf("ECHOMANCER live message ingest failed: %v", err)
 	}
 }
 
@@ -295,7 +295,7 @@ func ingestLiveTopology(label string, events []memory.ClientEvent) {
 		return
 	}
 	if _, err := memory.IngestEventsInBatches(context.Background(), liveMemory, events, liveEventIngest); err != nil {
-		log.Printf("gnosis live %s ingest failed: %v", label, err)
+		log.Printf("ECHOMANCER live %s ingest failed: %v", label, err)
 	}
 }
 

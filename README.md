@@ -66,9 +66,9 @@ from mentions and threads. If it is empty, everyone does.
 `mpost` and `mdelete` are for moderators, whatever `ALLOWED_ROLES` says. A
 moderator is a member who has Discord's Manage Messages permission in the
 channel the command acts on (for `mpost`, the channel it posts to; in a
-thread, the channel the thread belongs to). If `MODERATOR_ROLES` is set, a
-moderator must also hold one of those roles; the role never replaces Manage
-Messages. The server owner always qualifies. Everyone else gets a short
+thread, the channel the thread belongs to). No role replaces that
+permission, and none is needed besides it (`MODERATOR_ROLES` is no longer
+read). The server owner always qualifies. Everyone else gets a short
 refusal. Neither command works from a direct message or into another
 server. A post by `mpost` never pings @everyone, @here or roles, whoever
 wrote it; it pings only people it names.
@@ -210,7 +210,6 @@ not in `.env`.
 | `LITELLM_API_KEY` | none | API key for that endpoint. |
 | `DRAGONFLY_ADDR` | none | `host:port` of Dragonfly or Redis. |
 | `ALLOWED_ROLES` | empty | Comma-separated role IDs allowed to talk to the bot. |
-| `MODERATOR_ROLES` | empty | Comma-separated role IDs. When set, only their members (and the server owner) may use `mpost` and `mdelete`, and still only where they have Manage Messages. |
 
 ### Memory
 

@@ -1,43 +1,18 @@
 package commands
 
-import (
-	"os"
-	"strings"
-
-	"github.com/bwmarrin/discordgo"
-)
-
-// moderatorRolesEnv names the setting that lists, by role ID and separated by
-// commas, the roles whose members may use the moderator commands. When it is
-// set, a member also needs one of those roles; it never stands in for
-// Discord's Manage Messages permission in the channel the command acts on,
-// which everyone needs. ALLOWED_ROLES does not count: it only says who the
-// bot talks to.
-const moderatorRolesEnv = "MODERATOR_ROLES"
+import "github.com/bwmarrin/discordgo"
 
 const notAModerator = "Bro, only moderators can do that."
-
-// moderatorRoles reads MODERATOR_ROLES each time, so the setting works from
-// the environment and from .env alike.
-func moderatorRoles() map[string]struct{} {
-	roles := map[string]struct{}{}
-	for _, id := range strings.Split(os.Getenv(moderatorRolesEnv), ",") {
-		if id = strings.TrimSpace(id); id != "" {
-			roles[id] = struct{}{}
-		}
-	}
-	return roles
-}
 
 // mayModerate reports whether the author of m may have the bot moderate
 // messages in channelID: post there as the bot, or delete messages there.
 //
 // Discord must give the author Manage Messages in that channel (in a thread,
-// in the channel it belongs to), whatever roles they hold. When
-// MODERATOR_ROLES is set, the author must also hold one of those roles,
-// unless they own the server. The channel must be in the server the command
-// was written in. A direct message never qualifies, and anything that cannot
-// be looked up refuses.
+// in the channel it belongs to), and that is enough; the server owner always
+// has it. No role stands in for it or is needed besides it: MODERATOR_ROLES
+// is no longer read, and ALLOWED_ROLES only says who the bot talks to. The
+// channel must be in the server the command was written in. A direct message
+// never qualifies, and anything that cannot be looked up refuses.
 func mayModerate(s *discordgo.Session, m *discordgo.MessageCreate, channelID string) bool {
 	if s == nil || m == nil || m.Message == nil || m.Author == nil || m.GuildID == "" || channelID == "" {
 		return false
@@ -46,31 +21,7 @@ func mayModerate(s *discordgo.Session, m *discordgo.MessageCreate, channelID str
 	if err != nil || channel == nil || channel.GuildID != m.GuildID {
 		return false
 	}
-	if !hasChannelPermission(s, m.Author.ID, channel, discordgo.PermissionManageMessages) {
-		return false
-	}
-	allowed := moderatorRoles()
-	if len(allowed) == 0 || isGuildOwner(s, m.GuildID, m.Author.ID) {
-		return true
-	}
-	if m.Member != nil {
-		for _, role := range m.Member.Roles {
-			if _, ok := allowed[role]; ok {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// isGuildOwner reports whether userID owns the guild, as far as the session's
-// state knows.
-func isGuildOwner(s *discordgo.Session, guildID, userID string) bool {
-	if s.State == nil {
-		return false
-	}
-	guild, err := s.State.Guild(guildID)
-	return err == nil && guild != nil && guild.OwnerID == userID
+	return hasChannelPermission(s, m.Author.ID, channel, discordgo.PermissionManageMessages)
 }
 
 // hasChannelPermission reports whether Discord gives userID the permission in

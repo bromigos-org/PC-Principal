@@ -28,6 +28,11 @@ const (
 	elsewhere      = "2001"
 )
 
+// moderatorRolesEnv is the setting that once let a role stand in for Manage
+// Messages. The bot no longer reads it; tests set it to show that it neither
+// grants nor takes away the moderator commands.
+const moderatorRolesEnv = "MODERATOR_ROLES"
+
 type moderationRecorder struct {
 	posts   map[string][]discordgo.MessageSend
 	deletes []string
@@ -220,20 +225,18 @@ func TestMdelete_by_a_configured_moderator_role_without_manage_messages_deletes_
 	assertRefused(t, recorder, generalChannel)
 }
 
-func TestModerator_roles_narrow_who_may_moderate(t *testing.T) {
+func TestModerator_roles_do_not_lock_out_members_with_manage_messages(t *testing.T) {
 	t.Setenv(moderatorRolesEnv, announcerRole)
 	s, recorder := moderationSession(t)
 
 	DeleteMessages(s, moderatorCommand("mod-1", generalChannel, modGuild, "mdelete 3"))
-
-	if len(recorder.listed) != 0 || len(recorder.deletes) != 0 {
-		t.Fatalf("expected Manage Messages without a listed role to be refused once MODERATOR_ROLES is set, listed=%v deleted=%v", recorder.listed, recorder.deletes)
+	if len(recorder.listed) != 1 {
+		t.Fatalf("expected Manage Messages to be enough whatever MODERATOR_ROLES lists, listed=%v posts=%#v", recorder.listed, recorder.posts)
 	}
-	assertRefused(t, recorder, generalChannel)
 
-	PostToChannel(s, moderatorCommand("announcer-1", generalChannel, modGuild, "mpost <#"+generalChannel+"> hello"))
+	PostToChannel(s, moderatorCommand("mod-1", generalChannel, modGuild, "mpost <#"+generalChannel+"> hello"))
 	if post := lastPost(recorder, generalChannel); post == nil || post.Content != "hello" {
-		t.Fatalf("expected a listed role with Manage Messages to be allowed, got %#v", recorder.posts)
+		t.Fatalf("expected Manage Messages to be enough to post whatever MODERATOR_ROLES lists, got %#v", recorder.posts)
 	}
 }
 

@@ -221,8 +221,9 @@ not in `.env`.
 | `ECHOMANCER_SERVICE_TOKEN` | none | Bearer token for ECHOMANCER. |
 | `ECHOMANCER_TENANT_ID` | `bromigos` | Tenant the bot reads and writes under. |
 
-Memory stays off unless all three of `ECHOMANCER_ENABLED`,
-`ECHOMANCER_SERVICE_URL` and `ECHOMANCER_SERVICE_TOKEN` are set.
+Memory stays off unless the enable flag is `true` and a service URL and
+token are set. Each of the three can come from its new `ECHOMANCER` name or
+from its old name below.
 
 The names these settings had before the memory service was renamed,
 `GNOSIS_ENABLED`, `GNOSIS_SERVICE_URL`, `GNOSIS_SERVICE_TOKEN`,

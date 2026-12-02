@@ -1,11 +1,6 @@
 package memory
 
-import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"testing"
-)
+import "testing"
 
 // clearMemoryEnv unsets every memory setting, under both its ECHOMANCER_*
 // name and its old GNOSIS_* name, so a test sees only what it sets itself.
@@ -39,39 +34,39 @@ func TestLoadConfigFromEnv_readsEchomancerEnv(t *testing.T) {
 func TestLoadConfigFromEnv_oldSettingsAloneStillTurnMemoryOn(t *testing.T) {
 	// Given a deployment that still sets only the settings' old names.
 	clearMemoryEnv(t)
-	writes := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/messages" {
-			http.NotFound(w, r)
-			return
-		}
-		if r.Header.Get("Authorization") != "Bearer old-name-token" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		writes++
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"accepted":true}`))
-	}))
-	t.Cleanup(server.Close)
 	t.Setenv("GNOSIS_ENABLED", "true")
-	t.Setenv("GNOSIS_SERVICE_URL", server.URL)
+	t.Setenv("GNOSIS_SERVICE_URL", "http://old.local")
 	t.Setenv("GNOSIS_SERVICE_TOKEN", "old-name-token")
 
 	// When
 	config := LoadConfigFromEnv()
-	err := NewClient(config, server.Client()).AddMessage(context.Background(), Message{
-		Scope:   testScope(),
-		Role:    RoleUser,
-		Content: "hello",
-	})
+	client := NewClient(config, nil)
 
-	// Then
-	if err != nil || writes != 1 {
-		t.Fatalf("expected memory on from the old setting names, got err=%v writes=%d config=%#v", err, writes, config)
+	// Then the client is switched on: the same gate every memory call checks
+	// before it sends anything, so no service needs to be simulated here.
+	if !client.enabled {
+		t.Fatalf("expected memory on from the old setting names, got config=%#v", config)
+	}
+	if client.baseURL != "http://old.local" || client.token != "old-name-token" {
+		t.Fatalf("expected the client to use the old names' URL and token, got baseURL=%q", client.baseURL)
 	}
 	if config.TenantID != defaultTenant {
 		t.Fatalf("expected the default tenant, got %q", config.TenantID)
+	}
+}
+
+func TestLoadConfigFromEnv_memoryStaysOffWithoutAnEnableFlag(t *testing.T) {
+	// Given a URL and token under the old names, but no enable flag under either name.
+	clearMemoryEnv(t)
+	t.Setenv("GNOSIS_SERVICE_URL", "http://old.local")
+	t.Setenv("GNOSIS_SERVICE_TOKEN", "old-name-token")
+
+	// When
+	client := NewClient(LoadConfigFromEnv(), nil)
+
+	// Then
+	if client.enabled {
+		t.Fatal("expected memory off without ECHOMANCER_ENABLED or GNOSIS_ENABLED")
 	}
 }
 

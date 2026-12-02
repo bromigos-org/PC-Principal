@@ -116,7 +116,7 @@ func (c *Conversation) Respond(ctx context.Context, in Inbound, said string, d D
 		"used_short_term_scope": memoryPrompt.hasShortTerm,
 	}, memory.JsonObject{"prompt_empty": strings.TrimSpace(memoryPrompt.prompt) == ""})
 	if reply := channelActivityReply(memoryPrompt.context); reply != "" {
-		trace.recordStep(ctx, "answer_channel_activity", "Answered channel activity from gnosis graph facts.", memory.JsonObject{"stage": "deterministic_graph"})
+		trace.recordStep(ctx, "answer_channel_activity", "Answered channel activity from ECHOMANCER graph facts.", memory.JsonObject{"stage": "deterministic_graph"})
 		history = append(history, store.Message{Role: "assistant", Content: reply})
 		if err := c.history().Save(ctx, key, history); err != nil {
 			trace.complete(ctx, "store_failed", false, memory.JsonObject{"stage": "channel_memory"})
@@ -130,17 +130,17 @@ func (c *Conversation) Respond(ctx context.Context, in Inbound, said string, d D
 		trace.recordToolCall(ctx, traceSendTool, "success", memory.JsonObject{traceRoomArgument: in.RoomID}, memory.JsonObject{"sent": true})
 		if err := c.Memory.AddMessage(ctx, memory.Message{Scope: scope, Role: memory.RoleUser, Content: userMessage}); err != nil {
 			trace.recordToolCall(ctx, "gnosis.message_write.user", "error", memory.JsonObject{"role": string(memory.RoleUser)}, nil)
-			log.Printf("gnosis user write failed: %v", err)
+			log.Printf("ECHOMANCER user write failed: %v", err)
 		} else {
 			trace.recordToolCall(ctx, "gnosis.message_write.user", "success", memory.JsonObject{"role": string(memory.RoleUser)}, memory.JsonObject{"stored": true})
 		}
 		if err := c.Memory.AddMessage(ctx, memory.Message{Scope: scope, Role: memory.RoleAssistant, Content: reply}); err != nil {
 			trace.recordToolCall(ctx, "gnosis.message_write.assistant", "error", memory.JsonObject{"role": string(memory.RoleAssistant)}, nil)
-			log.Printf("gnosis assistant write failed: %v", err)
+			log.Printf("ECHOMANCER assistant write failed: %v", err)
 		} else {
 			trace.recordToolCall(ctx, "gnosis.message_write.assistant", "success", memory.JsonObject{"role": string(memory.RoleAssistant)}, memory.JsonObject{"stored": true})
 		}
-		trace.complete(ctx, "answered_channel_activity", true, memory.JsonObject{"stage": "complete", "source": "gnosis_graph"})
+		trace.complete(ctx, "answered_channel_activity", true, memory.JsonObject{"stage": "complete", "source": "echomancer_graph"})
 		return nil
 	}
 	skills, err := c.Memory.ListSkills(ctx, memory.SkillListRequest{
@@ -148,7 +148,7 @@ func (c *Conversation) Respond(ctx context.Context, in Inbound, said string, d D
 		AgentID:  scope.AgentID,
 	})
 	if err != nil {
-		log.Printf("gnosis skill list failed: %v", err)
+		log.Printf("ECHOMANCER skill list failed: %v", err)
 	}
 	trace.recordToolCall(ctx, "gnosis.skills_list", traceStatus(err), memory.JsonObject{"agent_id": scope.AgentID}, memory.JsonObject{"skills_count": len(skills.Skills)})
 	requestHistory := withQuotedReply(historyWithMemoryContext(history, memoryPrompt, skills.Skills), in)
@@ -176,13 +176,13 @@ func (c *Conversation) Respond(ctx context.Context, in Inbound, said string, d D
 	trace.recordToolCall(ctx, traceSendTool, "success", memory.JsonObject{traceRoomArgument: in.RoomID}, memory.JsonObject{"sent": true})
 	if err := c.Memory.AddMessage(ctx, memory.Message{Scope: scope, Role: memory.RoleUser, Content: userMessage}); err != nil {
 		trace.recordToolCall(ctx, "gnosis.message_write.user", "error", memory.JsonObject{"role": string(memory.RoleUser)}, nil)
-		log.Printf("gnosis user write failed: %v", err)
+		log.Printf("ECHOMANCER user write failed: %v", err)
 	} else {
 		trace.recordToolCall(ctx, "gnosis.message_write.user", "success", memory.JsonObject{"role": string(memory.RoleUser)}, memory.JsonObject{"stored": true})
 	}
 	if err := c.Memory.AddMessage(ctx, memory.Message{Scope: scope, Role: memory.RoleAssistant, Content: reply}); err != nil {
 		trace.recordToolCall(ctx, "gnosis.message_write.assistant", "error", memory.JsonObject{"role": string(memory.RoleAssistant)}, nil)
-		log.Printf("gnosis assistant write failed: %v", err)
+		log.Printf("ECHOMANCER assistant write failed: %v", err)
 	} else {
 		trace.recordToolCall(ctx, "gnosis.message_write.assistant", "success", memory.JsonObject{"role": string(memory.RoleAssistant)}, memory.JsonObject{"stored": true})
 	}

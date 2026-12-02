@@ -85,7 +85,7 @@ func TestMentionConversationContinuesWithoutLegacyContextWhenCombinedContextFail
 		t.Fatalf("expected conversation to continue without legacy fallback, got %v", err)
 	}
 	if len(memoryClient.memoryContextCalls) != 1 || len(memoryClient.graphCalls) != 0 {
-		t.Fatalf("expected only combined gnosis memory query, got combined=%d graph=%d", len(memoryClient.memoryContextCalls), len(memoryClient.graphCalls))
+		t.Fatalf("expected only combined ECHOMANCER memory query, got combined=%d graph=%d", len(memoryClient.memoryContextCalls), len(memoryClient.graphCalls))
 	}
 	joinedPrompt := assistantPromptText(assistant.messages)
 	for _, blocked := range []string{"legacy short-term continuity", "legacy graph fact", "Relevant reviewed memory context:"} {

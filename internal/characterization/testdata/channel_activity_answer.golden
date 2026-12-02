@@ -109,7 +109,7 @@ gnosis POST /v1/reasoning/traces/trace-1/steps
   },
   "trace_id": "trace-1",
   "action": "answer_channel_activity",
-  "observation": "Answered channel activity from gnosis graph facts.",
+  "observation": "Answered channel activity from ECHOMANCER graph facts.",
   "step_number": 2,
   "metadata": {
     "stage": "deterministic_graph"
@@ -259,7 +259,7 @@ gnosis POST /v1/reasoning/traces/trace-1/complete
   "outcome": "answered_channel_activity",
   "success": true,
   "metadata": {
-    "source": "gnosis_graph",
+    "source": "echomancer_graph",
     "stage": "complete"
   }
 }
@@ -375,7 +375,7 @@ gnosis POST /v1/reasoning/traces/trace-2/steps
   },
   "trace_id": "trace-2",
   "action": "answer_channel_activity",
-  "observation": "Answered channel activity from gnosis graph facts.",
+  "observation": "Answered channel activity from ECHOMANCER graph facts.",
   "step_number": 2,
   "metadata": {
     "stage": "deterministic_graph"
@@ -531,13 +531,13 @@ gnosis POST /v1/reasoning/traces/trace-2/complete
   "outcome": "answered_channel_activity",
   "success": true,
   "metadata": {
-    "source": "gnosis_graph",
+    "source": "echomancer_graph",
     "stage": "complete"
   }
 }
 redis EXISTS conversation:channel-1 -> 0
-log: gnosis user write failed: write memory message: gnosis request: gnosis returned 500 (server)
-log: gnosis assistant write failed: write memory message: gnosis request: gnosis returned 500 (server)
+log: ECHOMANCER user write failed: write memory message: ECHOMANCER request: ECHOMANCER returned 500 (server)
+log: ECHOMANCER assistant write failed: write memory message: ECHOMANCER request: ECHOMANCER returned 500 (server)
 === answered from graph facts, Discord send failing
 discord GET /applications/bot-1/emojis
   -> 200
@@ -649,7 +649,7 @@ gnosis POST /v1/reasoning/traces/trace-3/steps
   },
   "trace_id": "trace-3",
   "action": "answer_channel_activity",
-  "observation": "Answered channel activity from gnosis graph facts.",
+  "observation": "Answered channel activity from ECHOMANCER graph facts.",
   "step_number": 2,
   "metadata": {
     "stage": "deterministic_graph"
@@ -942,7 +942,7 @@ gnosis POST /v1/reasoning/traces/trace-4/steps
   },
   "trace_id": "trace-4",
   "action": "answer_channel_activity",
-  "observation": "Answered channel activity from gnosis graph facts.",
+  "observation": "Answered channel activity from ECHOMANCER graph facts.",
   "step_number": 2,
   "metadata": {
     "stage": "deterministic_graph"

@@ -49,7 +49,7 @@ func (c *Conversation) memoryPrompt(ctx context.Context, request conversationMem
 	if err == nil {
 		return conversationMemoryPromptResult{prompt: combinedMemoryPrompt(combined), hasShortTerm: hasShortTermMemorySection(combined), combinedContextSuccess: true, context: combined}
 	}
-	log.Printf("gnosis combined context recall failed: %v", err)
+	log.Printf("ECHOMANCER combined context recall failed: %v", err)
 	return conversationMemoryPromptResult{}
 }
 

@@ -108,7 +108,7 @@ func TestClient_GetMemoryContext_decodesOptionalMemoryTypeSections(t *testing.T)
 func TestClient_Noops_whenDisabled(t *testing.T) {
 	// Given
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("disabled client should not call gnosis")
+		t.Fatalf("disabled client should not call ECHOMANCER")
 	}))
 	t.Cleanup(server.Close)
 	client := NewClient(Config{Enabled: false, BaseURL: server.URL, Token: "test-token"}, server.Client())
@@ -143,7 +143,7 @@ func TestClient_Noops_whenDisabled(t *testing.T) {
 func TestClient_Noops_whenTokenMissing(t *testing.T) {
 	// Given
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("client without token should not call gnosis")
+		t.Fatalf("client without token should not call ECHOMANCER")
 	}))
 	t.Cleanup(server.Close)
 	client := NewClient(Config{Enabled: true, BaseURL: server.URL}, server.Client())

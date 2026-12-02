@@ -14,11 +14,11 @@ import (
 
 const (
 	// defaultTimeout bounds one request. It is short on purpose: recall and
-	// write-back sit on the path of a reply, and a slow gnosis must not hold
+	// write-back sit on the path of a reply, and a slow ECHOMANCER must not hold
 	// the reply up.
 	defaultTimeout = 5 * time.Second
 	// eventBatchTimeoutPerEvent is the extra time an event batch gets for
-	// every event after the first. gnosis works through a batch one event at
+	// every event after the first. ECHOMANCER works through a batch one event at
 	// a time, so the time a batch needs grows with its size. One event keeps
 	// defaultTimeout.
 	eventBatchTimeoutPerEvent = time.Second
@@ -87,11 +87,22 @@ type messageWriteResponse struct {
 
 func LoadConfigFromEnv() Config {
 	return Config{
-		Enabled:  strings.EqualFold(os.Getenv("GNOSIS_ENABLED"), "true"),
-		BaseURL:  os.Getenv("GNOSIS_SERVICE_URL"),
-		Token:    os.Getenv("GNOSIS_SERVICE_TOKEN"),
-		TenantID: getenvDefault("GNOSIS_TENANT_ID", defaultTenant),
+		Enabled:  strings.EqualFold(Getenv("ECHOMANCER_ENABLED", "GNOSIS_ENABLED"), "true"),
+		BaseURL:  Getenv("ECHOMANCER_SERVICE_URL", "GNOSIS_SERVICE_URL"),
+		Token:    Getenv("ECHOMANCER_SERVICE_TOKEN", "GNOSIS_SERVICE_TOKEN"),
+		TenantID: valueOr(Getenv("ECHOMANCER_TENANT_ID", "GNOSIS_TENANT_ID"), defaultTenant),
 	}
+}
+
+// Getenv returns the value of the setting name, or of its fallback when name
+// is unset or empty. The fallback is the setting's old GNOSIS_* name, from
+// before the memory service was renamed ECHOMANCER, so a deployment that
+// still sets only the old names keeps working.
+func Getenv(name string, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return os.Getenv(fallback)
 }
 
 func NewClient(config Config, httpClient *http.Client) *HTTPClient {
@@ -221,7 +232,7 @@ func (c *HTTPClient) post(ctx context.Context, path string, body []byte, timeout
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, classifyStatus("gnosis request", resp.StatusCode)
+		return nil, classifyStatus("ECHOMANCER request", resp.StatusCode)
 	}
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -249,8 +260,7 @@ func (c *HTTPClient) postJSONWithin(ctx context.Context, timeout time.Duration, 
 	return nil
 }
 
-func getenvDefault(name string, fallback string) string {
-	value := os.Getenv(name)
+func valueOr(value string, fallback string) string {
 	if value == "" {
 		return fallback
 	}

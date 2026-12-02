@@ -62,7 +62,7 @@ func TestBotMention_queries_memory_when_another_user_mention_precedes_bot(t *tes
 		t.Fatalf("expected mention conversation reply, got %#v", recorder.sent)
 	}
 	if len(memoryClient.memoryContextCalls) != 1 {
-		t.Fatalf("expected one gnosis memory context query, got %d", len(memoryClient.memoryContextCalls))
+		t.Fatalf("expected one ECHOMANCER memory context query, got %d", len(memoryClient.memoryContextCalls))
 	}
 	if !strings.Contains(memoryClient.memoryContextCalls[0].Query, "dave") {
 		t.Fatalf("expected memory query to preserve other-user context, got %q", memoryClient.memoryContextCalls[0].Query)
@@ -98,7 +98,7 @@ func TestBotMention_treats_hey_as_optional_conversation_filler(t *testing.T) {
 		t.Fatalf("expected mention conversation reply, got %#v", recorder.sent)
 	}
 	if len(memoryClient.memoryContextCalls) != 1 {
-		t.Fatalf("expected one gnosis memory context query, got %d", len(memoryClient.memoryContextCalls))
+		t.Fatalf("expected one ECHOMANCER memory context query, got %d", len(memoryClient.memoryContextCalls))
 	}
 	query := memoryClient.memoryContextCalls[0].Query
 	if strings.HasPrefix(strings.ToLower(query), "hey ") {
@@ -135,7 +135,7 @@ func TestBotMention_strips_hey_after_later_bot_mention(t *testing.T) {
 		t.Fatalf("expected mention conversation reply, got %#v", recorder.sent)
 	}
 	if len(memoryClient.memoryContextCalls) != 1 {
-		t.Fatalf("expected one gnosis memory context query, got %d", len(memoryClient.memoryContextCalls))
+		t.Fatalf("expected one ECHOMANCER memory context query, got %d", len(memoryClient.memoryContextCalls))
 	}
 	query := memoryClient.memoryContextCalls[0].Query
 	if strings.Contains(strings.ToLower(query), " hey ") {
@@ -175,14 +175,14 @@ func TestBotMention_queries_guild_memory_for_user_activity_question(t *testing.T
 		t.Fatalf("expected mention conversation reply, got %#v", recorder.sent)
 	}
 	if len(memoryClient.memoryContextCalls) != 1 {
-		t.Fatalf("expected one gnosis memory context query, got %d", len(memoryClient.memoryContextCalls))
+		t.Fatalf("expected one ECHOMANCER memory context query, got %d", len(memoryClient.memoryContextCalls))
 	}
 	memoryCall := memoryClient.memoryContextCalls[0]
 	if memoryCall.Query != "what channel is <@user-2> most active in??" {
 		t.Fatalf("expected memory query to preserve BlackDave question, got %q", memoryCall.Query)
 	}
 	if memoryCall.Scope.Visibility != memory.VisibilityGuild || memoryCall.Scope.SessionID != "guild:guild-1" || memoryCall.Scope.ChannelID != "" {
-		t.Fatalf("expected guild-scoped gnosis memory request, got %#v", memoryCall.Scope)
+		t.Fatalf("expected guild-scoped ECHOMANCER memory request, got %#v", memoryCall.Scope)
 	}
 	if !strings.Contains(assistantPromptText(assistant.messages), "BlackDave is most active in #general") {
 		t.Fatalf("expected guild graph memory in assistant prompt, got %#v", assistant.messages)

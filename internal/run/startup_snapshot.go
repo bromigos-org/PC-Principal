@@ -27,7 +27,7 @@ func ingestStartupSnapshot(s *discordgo.Session, event *discordgo.Ready) {
 	for _, readyGuild := range event.Guilds {
 		guild, err := startupGuild(s, readyGuild)
 		if err != nil {
-			log.Printf("gnosis startup snapshot guild %s unavailable: %v", readyGuild.ID, err)
+			log.Printf("ECHOMANCER startup snapshot guild %s unavailable: %v", readyGuild.ID, err)
 			continue
 		}
 		normalizer := discordevent.New(discordevent.Config{TenantID: liveMemoryTenantID, AgentID: pcPrincipalAgentID, SourceMarker: discordevent.SourceMarkerBackfill, ObservedAt: time.Now().UTC(), Snapshot: discordevent.Snapshot{Channels: startupChannelMap(guild)}})
@@ -128,10 +128,10 @@ func ingestGuildSnapshot(normalizer discordevent.Normalizer, guild *discordgo.Gu
 	}
 	summary, err := memory.IngestEventsInBatches(context.Background(), liveMemory, events, startupSnapshotIngest)
 	if err != nil {
-		log.Printf("gnosis live startup snapshot ingest failed: guild=%s delivered %d of %d events, retries=%d: %v", guild.ID, summary.Events, len(events), summary.Retries, err)
+		log.Printf("ECHOMANCER live startup snapshot ingest failed: guild=%s delivered %d of %d events, retries=%d: %v", guild.ID, summary.Events, len(events), summary.Retries, err)
 		return
 	}
 	if summary.Accepted+summary.Duplicates > 0 {
-		log.Printf("gnosis live startup snapshot ingested: guild=%s events=%d accepted=%d duplicate=%d batches=%d retries=%d", guild.ID, summary.Events, summary.Accepted, summary.Duplicates, summary.Batches, summary.Retries)
+		log.Printf("ECHOMANCER live startup snapshot ingested: guild=%s events=%d accepted=%d duplicate=%d batches=%d retries=%d", guild.ID, summary.Events, summary.Accepted, summary.Duplicates, summary.Batches, summary.Retries)
 	}
 }

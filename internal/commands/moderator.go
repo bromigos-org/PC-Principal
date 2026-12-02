@@ -15,8 +15,8 @@ func init() {
 var channelMention = regexp.MustCompile(`<#(\d+)>`)
 
 // PostToChannel posts a message as the bot in another channel of the same
-// server. Only a moderator may (see mayModerate), and the post can ping
-// @everyone, @here or roles only when its author may do that in that channel.
+// server. Only a moderator may (see mayModerate), and the post never pings
+// @everyone, @here or roles.
 func PostToChannel(s *discordgo.Session, m *discordgo.MessageCreate) {
 	matches := channelMention.FindStringSubmatch(m.Content)
 	if len(matches) < 2 {
@@ -38,21 +38,14 @@ func PostToChannel(s *discordgo.Session, m *discordgo.MessageCreate) {
 		return
 	}
 
-	post := &discordgo.MessageSend{Content: messageContent, AllowedMentions: postMentions(s, m, channelID)}
+	post := &discordgo.MessageSend{Content: messageContent, AllowedMentions: postMentions()}
 	if _, err := s.ChannelMessageSendComplex(channelID, post); err != nil {
 		fmt.Printf("mpost: error sending message: %v\n", err)
 	}
 }
 
-// postMentions lets a post ping people it names, and @everyone, @here and
-// roles only when its author holds Mention Everyone in that channel.
-func postMentions(s *discordgo.Session, m *discordgo.MessageCreate, channelID string) *discordgo.MessageAllowedMentions {
-	if channel, err := lookupChannel(s, channelID); err == nil && hasChannelPermission(s, m.Author.ID, channel, discordgo.PermissionMentionEveryone) {
-		return &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{
-			discordgo.AllowedMentionTypeEveryone,
-			discordgo.AllowedMentionTypeRoles,
-			discordgo.AllowedMentionTypeUsers,
-		}}
-	}
+// postMentions lets a post ping only people it names. @everyone, @here and
+// roles never ping, whatever its author may do in that channel.
+func postMentions() *discordgo.MessageAllowedMentions {
 	return &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{discordgo.AllowedMentionTypeUsers}}
 }

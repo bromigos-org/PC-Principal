@@ -186,3 +186,27 @@ type SkillUsage struct {
 type skillUsageResponse struct {
 	Accepted bool `json:"accepted"`
 }
+
+// Like the reasoning writes (see reasoning.go), the event and skill writes go
+// through wire() first, so an empty list or object goes out as [] or {}, never
+// as null, which the memory service refuses.
+
+func (r ClientEventBatchRequest) wire() ClientEventBatchRequest {
+	events := make([]ClientEvent, len(r.Events))
+	for i, event := range r.Events {
+		event.Payload = objectOrEmpty(event.Payload)
+		events[i] = event
+	}
+	r.Events = events
+	return r
+}
+
+func (p SkillProposal) wire() SkillProposal {
+	p.Metadata = objectOrEmpty(p.Metadata)
+	return p
+}
+
+func (u SkillUsage) wire() SkillUsage {
+	u.Metadata = objectOrEmpty(u.Metadata)
+	return u
+}

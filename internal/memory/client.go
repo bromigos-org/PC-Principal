@@ -143,7 +143,7 @@ func (c *HTTPClient) IngestEvents(ctx context.Context, events []ClientEvent) (Cl
 	if !c.enabled {
 		return response, nil
 	}
-	if err := c.postJSONWithin(ctx, c.eventBatchTimeout(len(events)), "/v1/events/batch", ClientEventBatchRequest{Events: events}, &response); err != nil {
+	if err := c.postJSONWithin(ctx, c.eventBatchTimeout(len(events)), "/v1/events/batch", ClientEventBatchRequest{Events: events}.wire(), &response); err != nil {
 		return response, fmt.Errorf("ingest memory events: %w", err)
 	}
 	if hasPartialFailure(response.Results) {
@@ -179,7 +179,7 @@ func (c *HTTPClient) ProposeSkill(ctx context.Context, proposal SkillProposal) (
 	if !c.enabled {
 		return response, nil
 	}
-	if err := c.postJSON(ctx, "/v1/skills/proposals", proposal, &response); err != nil {
+	if err := c.postJSON(ctx, "/v1/skills/proposals", proposal.wire(), &response); err != nil {
 		return response, fmt.Errorf("propose memory skill: %w", err)
 	}
 	return response, nil
@@ -190,7 +190,7 @@ func (c *HTTPClient) RecordSkillUsage(ctx context.Context, usage SkillUsage) err
 		return nil
 	}
 	var response skillUsageResponse
-	if err := c.postJSON(ctx, "/v1/skills/usage", usage, &response); err != nil {
+	if err := c.postJSON(ctx, "/v1/skills/usage", usage.wire(), &response); err != nil {
 		return fmt.Errorf("record memory skill usage: %w", err)
 	}
 	if !response.Accepted {

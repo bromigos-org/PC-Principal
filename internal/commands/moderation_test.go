@@ -166,21 +166,22 @@ func TestMpost_by_a_member_with_manage_messages_posts_and_pings_only_people(t *t
 	}
 }
 
-func TestMpost_by_a_member_with_mention_everyone_may_ping_everyone(t *testing.T) {
+func TestMpost_by_a_member_with_mention_everyone_still_pings_no_one_with_everyone(t *testing.T) {
 	s, recorder := moderationSession(t)
 
-	PostToChannel(s, moderatorCommand("announcer-1", generalChannel, modGuild, "mpost <#"+generalChannel+"> hello @everyone"))
+	PostToChannel(s, moderatorCommand("announcer-1", generalChannel, modGuild, "mpost <#"+generalChannel+"> hello @everyone @here"))
 
 	post := lastPost(recorder, generalChannel)
-	if post == nil || post.AllowedMentions == nil {
+	if post == nil || post.Content != "hello @everyone @here" || post.AllowedMentions == nil {
 		t.Fatalf("expected a post, got %#v", recorder.posts)
 	}
-	found := false
 	for _, kind := range post.AllowedMentions.Parse {
-		found = found || kind == discordgo.AllowedMentionTypeEveryone
+		if kind == discordgo.AllowedMentionTypeEveryone || kind == discordgo.AllowedMentionTypeRoles {
+			t.Fatalf("expected @everyone, @here and roles never to ping, got %#v", post.AllowedMentions)
+		}
 	}
-	if !found {
-		t.Fatalf("expected @everyone to be allowed for its author, got %#v", post.AllowedMentions)
+	if len(post.AllowedMentions.Roles) != 0 {
+		t.Fatalf("expected no role to be pingable, got %#v", post.AllowedMentions)
 	}
 }
 
@@ -195,14 +196,44 @@ func TestMpost_is_refused_where_the_channel_takes_manage_messages_away(t *testin
 	assertRefused(t, recorder, generalChannel)
 }
 
-func TestMpost_by_a_configured_moderator_role_is_allowed(t *testing.T) {
+func TestMpost_by_a_configured_moderator_role_without_manage_messages_is_refused(t *testing.T) {
 	t.Setenv(moderatorRolesEnv, "role-unrelated, "+trustedRole)
 	s, recorder := moderationSession(t)
 
 	PostToChannel(s, moderatorCommand("trusted-1", generalChannel, modGuild, "mpost <#"+lockedChannel+"> hello"))
 
-	if post := lastPost(recorder, lockedChannel); post == nil || post.Content != "hello" {
-		t.Fatalf("expected a configured moderator role to be allowed, got %#v", recorder.posts)
+	if len(recorder.posts[lockedChannel]) != 0 {
+		t.Fatalf("expected a configured role without Manage Messages to post nothing, got %#v", recorder.posts[lockedChannel])
+	}
+	assertRefused(t, recorder, generalChannel)
+}
+
+func TestMdelete_by_a_configured_moderator_role_without_manage_messages_deletes_nothing(t *testing.T) {
+	t.Setenv(moderatorRolesEnv, trustedRole)
+	s, recorder := moderationSession(t)
+
+	DeleteMessages(s, moderatorCommand("trusted-1", generalChannel, modGuild, "mdelete 3"))
+
+	if len(recorder.listed) != 0 || len(recorder.deletes) != 0 {
+		t.Fatalf("expected nothing read or deleted for a configured role without Manage Messages, listed=%v deleted=%v", recorder.listed, recorder.deletes)
+	}
+	assertRefused(t, recorder, generalChannel)
+}
+
+func TestModerator_roles_narrow_who_may_moderate(t *testing.T) {
+	t.Setenv(moderatorRolesEnv, announcerRole)
+	s, recorder := moderationSession(t)
+
+	DeleteMessages(s, moderatorCommand("mod-1", generalChannel, modGuild, "mdelete 3"))
+
+	if len(recorder.listed) != 0 || len(recorder.deletes) != 0 {
+		t.Fatalf("expected Manage Messages without a listed role to be refused once MODERATOR_ROLES is set, listed=%v deleted=%v", recorder.listed, recorder.deletes)
+	}
+	assertRefused(t, recorder, generalChannel)
+
+	PostToChannel(s, moderatorCommand("announcer-1", generalChannel, modGuild, "mpost <#"+generalChannel+"> hello"))
+	if post := lastPost(recorder, generalChannel); post == nil || post.Content != "hello" {
+		t.Fatalf("expected a listed role with Manage Messages to be allowed, got %#v", recorder.posts)
 	}
 }
 
@@ -273,6 +304,17 @@ func TestMdelete_by_a_moderator_caps_at_100_and_reports_what_it_deleted(t *testi
 	}
 }
 
+func TestMdelete_from_a_direct_message_is_refused(t *testing.T) {
+	s, recorder := moderationSession(t)
+
+	DeleteMessages(s, moderatorCommand("mod-1", "dm-1", "", "mdelete 3"))
+
+	if len(recorder.listed) != 0 || len(recorder.deletes) != 0 {
+		t.Fatalf("expected nothing read or deleted from a direct message, listed=%v deleted=%v", recorder.listed, recorder.deletes)
+	}
+	assertRefused(t, recorder, "dm-1")
+}
+
 func TestMdelete_in_a_thread_uses_the_permissions_of_its_channel(t *testing.T) {
 	s, recorder := moderationSession(t)
 
@@ -302,5 +344,19 @@ func TestModerator_commands_work_for_the_server_owner(t *testing.T) {
 
 	if len(recorder.listed) != 1 {
 		t.Fatalf("expected the server owner to be allowed, got %v", recorder.listed)
+	}
+}
+
+func TestModerator_roles_do_not_lock_out_the_server_owner(t *testing.T) {
+	t.Setenv(moderatorRolesEnv, announcerRole)
+	s, recorder := moderationSession(t)
+	if err := s.State.MemberAdd(&discordgo.Member{GuildID: modGuild, User: &discordgo.User{ID: "owner-1"}}); err != nil {
+		t.Fatalf("add owner: %v", err)
+	}
+
+	DeleteMessages(s, moderatorCommand("owner-1", generalChannel, modGuild, "mdelete 1"))
+
+	if len(recorder.listed) != 1 {
+		t.Fatalf("expected the server owner to be allowed without a listed role, got %v", recorder.listed)
 	}
 }

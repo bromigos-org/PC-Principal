@@ -544,12 +544,36 @@ line has moved or changed.
 What the guide says (the command table, the `ALLOWED_ROLES` paragraph, the
 moderator paragraph and the `ALLOWED_ROLES` setting):
 
+Lines 59 to 75 of this README, in full (61 and 63 are blank lines):
+
+```text
+| `@PC-Principal mpost #channel <message>` | Posts a message to a channel of the same server as the bot. Moderators only. |
+| `@PC-Principal mdelete <n>` | Deletes the last `n` messages in the channel, at most 100, and says how many it deleted. Moderators only. |
+
+A mention with no recognized command is treated as a conversation.
+
+If `ALLOWED_ROLES` is set, only members with one of those roles get a reply
+from mentions and threads. If it is empty, everyone does.
+
+`mpost` and `mdelete` are for moderators, whatever `ALLOWED_ROLES` says. A
+moderator is a member who has Discord's Manage Messages permission in the
+channel the command acts on (for `mpost`, the channel it posts to; in a
+thread, the channel the thread belongs to). No role replaces that
+permission, and none is needed besides it (`MODERATOR_ROLES` is no longer
+read). The server owner always qualifies. Everyone else gets a short
+refusal. Neither command works from a direct message or into another
+server. A post by `mpost` never pings @everyone, @here or roles, whoever
+wrote it; it pings only people it names.
+```
+
 | Line | Text on it | What it shows |
 |---|---|---|
 | `README.md:59` | `mpost #channel <message>` | The guide lists `mpost` as moderators only. |
 | `README.md:60` | `mdelete <n>` | The guide lists `mdelete` as moderators only. |
+| `README.md:62` | `A mention with no recognized command is treated as a conversation.` | Any other mention is a conversation. |
 | `README.md:64` | `is set, only members with one of those roles get a reply` | The guide's `ALLOWED_ROLES` gate. |
 | `README.md:65` | `from mentions and threads` | The gate covers mentions and threads. |
+| `README.md:65` | `If it is empty, everyone does.` | With no roles set, everyone gets a reply. |
 | `README.md:67` | `are for moderators, whatever` | Both commands are for moderators. |
 | `README.md:68` | `has Discord's Manage Messages permission in the` | A moderator has Manage Messages. |
 | `README.md:69` | `the channel it posts to; in a` | For `mpost`, in the channel it posts to. |
@@ -573,13 +597,13 @@ channel:
 | `internal/commands/moderator.go:50` | `AllowedMentionTypeUsers` | A post pings users only. |
 | `internal/commands/delete.go:34` | `if !mayModerate(s, m, m.ChannelID)` | `mdelete` checks the channel it is written in. |
 | `internal/commands/delete.go:35` | `notAModerator` | Anyone else gets the short refusal. |
-| `internal/commands/moderation.go:20` | `func mayModerate(` | The helper both commands call. |
-| `internal/commands/moderation.go:21` | `m.GuildID == ""` | A direct message is refused. |
-| `internal/commands/moderation.go:25` | `channel.GuildID != m.GuildID` | A channel of another server is refused. |
-| `internal/commands/moderation.go:28` | `discordgo.PermissionManageMessages` | The permission asked for is Manage Messages. |
-| `internal/commands/moderation.go:36` | `if channel.IsThread() && channel.ParentID != ""` | A thread is checked through its parent. |
-| `internal/commands/moderation.go:37` | `permissionChannel = channel.ParentID` | The parent channel's permissions apply. |
-| `internal/commands/moderation.go:43` | `permissions&permission == permission` | Discord's answer decides; no role does. |
+| `internal/commands/moderation.go:16` | `func mayModerate(` | The helper both commands call. |
+| `internal/commands/moderation.go:17` | `m.GuildID == ""` | A direct message is refused. |
+| `internal/commands/moderation.go:21` | `channel.GuildID != m.GuildID` | A channel of another server is refused. |
+| `internal/commands/moderation.go:24` | `discordgo.PermissionManageMessages` | The permission asked for is Manage Messages. |
+| `internal/commands/moderation.go:32` | `if channel.IsThread() && channel.ParentID != ""` | A thread is checked through its parent. |
+| `internal/commands/moderation.go:33` | `permissionChannel = channel.ParentID` | The parent channel's permissions apply. |
+| `internal/commands/moderation.go:39` | `permissions&permission == permission` | Discord's answer decides; no role does. |
 
 Where the guide and the code disagree. The role gate runs before any
 command is looked up. When `ALLOWED_ROLES` is set, the bot drops, without

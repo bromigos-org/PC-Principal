@@ -9,14 +9,10 @@ const notAModerator = "Bro, only moderators can do that."
 //
 // Discord must give the author Manage Messages in that channel (in a thread,
 // in the channel it belongs to), and that is enough; the server owner always
-// has it. No role stands in for it: MODERATOR_ROLES is no longer read, and a
-// role in ALLOWED_ROLES makes no one a moderator. But when ALLOWED_ROLES is
-// set, BotMention drops a mention from an author who holds none of those
-// roles before any command runs (messages.go), so that author gets no mpost,
-// no mdelete and no refusal, even with Manage Messages. The channel must be
-// in the server the command was written in. A direct message never
-// qualifies, and anything that cannot be looked up refuses. README.md, "Where
-// the guide is backed in the code", lists the lines that show all this.
+// has it. No role stands in for it or is needed besides it: MODERATOR_ROLES
+// is no longer read, and ALLOWED_ROLES only says who the bot talks to. The
+// channel must be in the server the command was written in. A direct message
+// never qualifies, and anything that cannot be looked up refuses.
 func mayModerate(s *discordgo.Session, m *discordgo.MessageCreate, channelID string) bool {
 	if s == nil || m == nil || m.Message == nil || m.Author == nil || m.GuildID == "" || channelID == "" {
 		return false

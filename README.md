@@ -532,6 +532,167 @@ reconnect messages are logged as they happen.
 | `internal/store/` | Dragonfly-backed conversation history. |
 | `internal/preflight/` | Startup checks for missing intents and permissions. |
 
+## Where the guide is backed in the code
+
+Each row below names a line of this README or of the code, the text that
+must be on that line, and what it shows. The line numbers hold as of this
+section's commit; the check at the end of this section finds a row whose
+line has moved or changed.
+
+### Who may use `mpost` and `mdelete`
+
+What the guide says (the command table, the `ALLOWED_ROLES` paragraph, the
+moderator paragraph and the `ALLOWED_ROLES` setting):
+
+Lines 59 to 75 of this README, in full (61 and 63 are blank lines):
+
+```text
+| `@PC-Principal mpost #channel <message>` | Posts a message to a channel of the same server as the bot. Moderators only. |
+| `@PC-Principal mdelete <n>` | Deletes the last `n` messages in the channel, at most 100, and says how many it deleted. Moderators only. |
+
+A mention with no recognized command is treated as a conversation.
+
+If `ALLOWED_ROLES` is set, only members with one of those roles get a reply
+from mentions and threads. If it is empty, everyone does.
+
+`mpost` and `mdelete` are for moderators, whatever `ALLOWED_ROLES` says. A
+moderator is a member who has Discord's Manage Messages permission in the
+channel the command acts on (for `mpost`, the channel it posts to; in a
+thread, the channel the thread belongs to). No role replaces that
+permission, and none is needed besides it (`MODERATOR_ROLES` is no longer
+read). The server owner always qualifies. Everyone else gets a short
+refusal. Neither command works from a direct message or into another
+server. A post by `mpost` never pings @everyone, @here or roles, whoever
+wrote it; it pings only people it names.
+```
+
+| Line | Text on it | What it shows |
+|---|---|---|
+| `README.md:59` | `mpost #channel <message>` | The guide lists `mpost` as moderators only. |
+| `README.md:60` | `mdelete <n>` | The guide lists `mdelete` as moderators only. |
+| `README.md:62` | `A mention with no recognized command is treated as a conversation.` | Any other mention is a conversation. |
+| `README.md:64` | `is set, only members with one of those roles get a reply` | The guide's `ALLOWED_ROLES` gate. |
+| `README.md:65` | `from mentions and threads` | The gate covers mentions and threads. |
+| `README.md:65` | `If it is empty, everyone does.` | With no roles set, everyone gets a reply. |
+| `README.md:67` | `are for moderators, whatever` | Both commands are for moderators. |
+| `README.md:68` | `has Discord's Manage Messages permission in the` | A moderator has Manage Messages. |
+| `README.md:69` | `the channel it posts to; in a` | For `mpost`, in the channel it posts to. |
+| `README.md:70` | `thread, the channel the thread belongs to` | In a thread, in its parent channel. |
+| `README.md:71` | `permission, and none is needed besides it` | The guide says no role is needed besides it. |
+| `README.md:72` | `The server owner always qualifies` | The owner qualifies. |
+| `README.md:73` | `refusal. Neither command works from a direct message` | Others are refused; no direct messages. |
+| `README.md:74` | `never pings @everyone, @here or roles` | `mpost` never pings everyone or roles. |
+| `README.md:75` | `it pings only people it names` | It pings only the people it names. |
+| `README.md:213` | `Comma-separated role IDs allowed to talk to the bot` | The setting behind the gate. |
+
+What the code does. `mpost` checks the channel it posts to and `mdelete`
+the channel it is written in, both with the same helper; the helper asks
+Discord for Manage Messages, and in a thread for the thread's parent
+channel:
+
+| Line | Text on it | What it shows |
+|---|---|---|
+| `internal/commands/moderator.go:36` | `if !mayModerate(s, m, channelID)` | `mpost` checks the channel it posts to. |
+| `internal/commands/moderator.go:37` | `notAModerator` | Anyone else gets the short refusal. |
+| `internal/commands/moderator.go:50` | `AllowedMentionTypeUsers` | A post pings users only. |
+| `internal/commands/delete.go:34` | `if !mayModerate(s, m, m.ChannelID)` | `mdelete` checks the channel it is written in. |
+| `internal/commands/delete.go:35` | `notAModerator` | Anyone else gets the short refusal. |
+| `internal/commands/moderation.go:16` | `func mayModerate(` | The helper both commands call. |
+| `internal/commands/moderation.go:17` | `m.GuildID == ""` | A direct message is refused. |
+| `internal/commands/moderation.go:21` | `channel.GuildID != m.GuildID` | A channel of another server is refused. |
+| `internal/commands/moderation.go:24` | `discordgo.PermissionManageMessages` | The permission asked for is Manage Messages. |
+| `internal/commands/moderation.go:32` | `if channel.IsThread() && channel.ParentID != ""` | A thread is checked through its parent. |
+| `internal/commands/moderation.go:33` | `permissionChannel = channel.ParentID` | The parent channel's permissions apply. |
+| `internal/commands/moderation.go:39` | `permissions&permission == permission` | Discord's answer decides; no role does. |
+
+Where the guide and the code disagree. The role gate runs before any
+command is looked up. When `ALLOWED_ROLES` is set, the bot drops, without
+a word, a mention from a member who holds none of the listed roles; one
+listed role is enough to pass it. So a member with Manage Messages, or
+the server owner, who holds none of those roles gets no `mpost`, no
+`mdelete` and no refusal. This contradicts the guide's line 71 and agrees
+with its lines 64 and 65. Thread messages pass the same gate. Which way is
+meant is for whoever runs the bot to decide; this section only records it.
+
+| Line | Text on it | What it shows |
+|---|---|---|
+| `internal/commands/messages.go:25` | `if !hasAllowedRole(m.Member)` | A mention stops here, before any command. |
+| `internal/commands/hey_thread.go:16` | `if !hasAllowedRole(m.Member)` | A thread message stops at the same gate. |
+| `internal/commands/auth.go:26` | `if len(allowedRoles) == 0` | With no roles set, everyone passes. |
+| `internal/commands/auth.go:33` | `if _, ok := allowedRoles[r]; ok` | Any one listed role passes. |
+
+### The memory settings and their old names
+
+| Line | Text on it | What it shows |
+|---|---|---|
+| `README.md:215` | `### Memory` | Where the memory settings start. |
+| `README.md:224` | `Memory stays off unless the enable flag is` | Memory needs the flag, a URL and a token. |
+| `README.md:225` | `Each of the three can come from its new` | Each may come from either name. |
+| `README.md:228` | `before the memory service was renamed` | The old names are listed. |
+| `README.md:229` | `GNOSIS_SERVICE_TOKEN` | The old enable, URL and token names. |
+| `README.md:230` | `DISCORD_HISTORY_BACKFILL_GNOSIS_BATCH_SIZE` | The old tenant and batch size names. |
+| `README.md:231` | `Each is read only when its new` | An old name is read only if the new one is unset or empty. |
+| `internal/memory/client.go:90` | `Getenv("ECHOMANCER_ENABLED", "GNOSIS_ENABLED")` | The enable flag and its old name. |
+| `internal/memory/client.go:91` | `Getenv("ECHOMANCER_SERVICE_URL", "GNOSIS_SERVICE_URL")` | The URL and its old name. |
+| `internal/memory/client.go:92` | `Getenv("ECHOMANCER_SERVICE_TOKEN", "GNOSIS_SERVICE_TOKEN")` | The token and its old name. |
+| `internal/memory/client.go:93` | `Getenv("ECHOMANCER_TENANT_ID", "GNOSIS_TENANT_ID")` | The tenant and its old name. |
+| `internal/memory/client.go:102` | `if value := os.Getenv(name); value != ""` | The new name wins when it is set and not empty. |
+| `internal/memory/client.go:105` | `return os.Getenv(fallback)` | Otherwise the old name is read. |
+| `internal/memory/client.go:118` | `config.Enabled && config.BaseURL != "" && config.Token != ""` | Memory stays off without all three. |
+| `internal/backfill/config.go:52` | `settingName("ECHOMANCER_TENANT_ID", "GNOSIS_TENANT_ID")` | The backfill tenant and its old name. |
+| `internal/backfill/config.go:56` | `"DISCORD_HISTORY_BACKFILL_GNOSIS_BATCH_SIZE"` | The batch size and its old name. |
+| `internal/backfill/config.go:92` | `if os.Getenv(name) != ""` | The new name wins when it is set and not empty. |
+| `internal/backfill/config.go:95` | `return fallback` | Otherwise the old name is read. |
+
+### What BRODEC ignores
+
+| Line | Text on it | What it shows |
+|---|---|---|
+| `README.md:387` | `and every memory` | The guide says BRODEC ignores memory settings. |
+| `README.md:388` | `setting are ignored.` | And `ALLOWED_ROLES` and the Discord ones. |
+| `internal/run/run.go:42` | `case platform == platformBRODEC:` | The BRODEC branch. |
+| `internal/run/run.go:43` | `runBRODEC()` | It runs BRODEC and returns. |
+| `internal/run/run.go:53` | `memoryConfig := memory.LoadConfigFromEnv()` | Memory settings are read only after that branch. |
+
+### Check it
+
+From the repository's root, this prints `drifted` for a row whose line no
+longer holds its text, `unchecked` for a file and line named in this
+section outside a table row, and a count of both at the end. It exits
+non-zero on any of them:
+
+```awk evidence-check
+/^## Where the guide is backed in the code/ { on = 1; next }
+/^## / { on = 0 }
+!on { next }
+{
+    rest = $0
+    if (match($0, /^\| `[^`]+:[0-9]+` \| `[^`]+` \|/)) {
+        split($0, cell, "`")
+        file = cell[2]; sub(/:[0-9]+$/, "", file)
+        want = cell[2]; sub(/^.*:/, "", want)
+        line = ""; n = 0
+        while ((getline text < file) > 0) if (++n == want + 0) { line = text; break }
+        close(file)
+        rows++
+        if (index(line, cell[4]) == 0) { print "drifted: " cell[2]; bad++ }
+        rest = substr($0, RLENGTH + 1)
+    }
+    while (match(rest, /[A-Za-z0-9_\/.-]+[.](go|md):[0-9]+/)) {
+        print "unchecked: " substr(rest, RSTART, RLENGTH); bad++
+        rest = substr(rest, RSTART + RLENGTH)
+    }
+}
+END {
+    print rows + 0 " lines checked, " bad + 0 " problems"
+    exit (bad > 0 || rows == 0)
+}
+```
+
+```bash
+awk "$(sed -n '/^```awk evidence-check$/,/^```$/{/^```/d;p}' README.md)" README.md
+```
+
 ## Contributing and security
 
 Bug reports and feature requests go in GitHub issues. Report security problems

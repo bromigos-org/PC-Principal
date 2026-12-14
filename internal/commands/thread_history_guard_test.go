@@ -22,10 +22,13 @@ import (
 //     404 Unknown Channel (10003) for an id it does not know, 403 Missing Access
 //     (50001) for a channel the bot cannot view (a private thread it was not
 //     invited to and cannot manage);
-//   - GET /channels/{id}/messages (#get-channel-messages): needs View Channel
-//     (403 Missing Access otherwise); without Read Message History "no
-//     messages will be returned"; limit must be 1 to 100 (400 Invalid Form
-//     Body, 50035, otherwise);
+//   - GET /channels/{id}/messages (https://discord.com/developers/docs/resources/channel#get-channel-messages):
+//     returns an array of message objects and requires View Channel. The
+//     endpoint separately says that without Read Message History "no messages
+//     will be returned". The fixture uses 403 Missing Access for a channel
+//     the bot cannot view, and an empty array for a visible channel without
+//     history permission. Limit must be 1 to 100 (400 Invalid Form Body,
+//     50035, otherwise);
 //   - GET /channels/{id}/thread-members/{user} (#get-thread-member): "returns a
 //     404 response" when the user is not a member (Unknown Member, 10007);
 //   - GET /guilds/{id} (https://discord.com/developers/docs/resources/guild#get-guild),
@@ -385,9 +388,16 @@ func TestThreadHistoryGuard_fake_discord_returns_empty_history_without_bot_read_
 		ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionReadMessageHistory,
 	}}
 	s := discord.session()
+	fetcher := &countingFetcher{session: s}
 
-	messages, err := s.ChannelMessages(fakeThreadID, recentMessageLimit, "", "", "")
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
 	if err != nil || len(messages) != 0 {
 		t.Fatalf("expected empty history for the bot, got %d messages, %v", len(messages), err)
+	}
+	if messages == nil {
+		t.Fatal("expected the guard to preserve Discord's empty array")
+	}
+	if fetcher.calls != 1 || discord.historyRequests() != 1 {
+		t.Fatalf("expected the guard to make one history fetch, got %d fetcher calls and %d history requests", fetcher.calls, discord.historyRequests())
 	}
 }

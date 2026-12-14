@@ -38,7 +38,6 @@ import (
 type privateThreadDiscord struct {
 	t *testing.T
 
-	botSeesThread  bool
 	everyonePerms  int64
 	roles          []*discordgo.Role
 	parentOverride []*discordgo.PermissionOverwrite
@@ -58,7 +57,6 @@ const (
 func newPrivateThreadDiscord(t *testing.T) *privateThreadDiscord {
 	return &privateThreadDiscord{
 		t:             t,
-		botSeesThread: true,
 		everyonePerms: discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory | discordgo.PermissionSendMessages,
 		members: map[string][]string{
 			fakeBotID: nil,
@@ -119,12 +117,31 @@ func (d *privateThreadDiscord) serve(req *http.Request) (*http.Response, error) 
 	return discordError(http.StatusNotFound, 0, "404: Not Found"), nil
 }
 
+// The fixture bot holds only @everyone. Apply its parent overwrites in
+// Discord's order without using the permission calculation under test.
+func (d *privateThreadDiscord) botPermissions() int64 {
+	permissions := d.everyonePerms
+	for _, overwrite := range d.parentOverride {
+		if overwrite.Type == discordgo.PermissionOverwriteTypeRole && overwrite.ID == fakeGuildID {
+			permissions = permissions&^overwrite.Deny | overwrite.Allow
+		}
+	}
+	for _, overwrite := range d.parentOverride {
+		if overwrite.Type == discordgo.PermissionOverwriteTypeMember && overwrite.ID == fakeBotID {
+			permissions = permissions&^overwrite.Deny | overwrite.Allow
+		}
+	}
+	return permissions
+}
+
 func (d *privateThreadDiscord) visible(channelID string) (bool, bool) {
+	permissions := d.botPermissions()
+	canView := permissions&discordgo.PermissionViewChannel != 0
 	switch channelID {
 	case fakeParentID:
-		return true, true
+		return true, canView
 	case fakeThreadID:
-		return true, d.botSeesThread
+		return true, canView && (d.threadMembers[fakeBotID] || permissions&discordgo.PermissionManageThreads != 0)
 	}
 	return false, false
 }
@@ -155,6 +172,9 @@ func (d *privateThreadDiscord) messages(channelID string, req *http.Request) (*h
 		if limit, err := strconv.Atoi(raw); err != nil || limit < 1 || limit > 100 {
 			return discordError(http.StatusBadRequest, discordgo.ErrCodeInvalidFormBody, "Invalid Form Body"), nil
 		}
+	}
+	if d.botPermissions()&discordgo.PermissionReadMessageHistory == 0 {
+		return discordJSON(d.t, []*discordgo.Message{}), nil
 	}
 	return discordJSON(d.t, []*discordgo.Message{
 		{ID: "message-2", ChannelID: channelID, Content: "only for the invited", Author: &discordgo.User{ID: "user-2"}},
@@ -268,7 +288,10 @@ func TestThreadHistoryGuard_reads_history_for_a_requester_with_read_access(t *te
 func TestThreadHistoryGuard_refuses_a_requester_without_read_access(t *testing.T) {
 	cases := map[string]func(d *privateThreadDiscord){
 		"no Read Message History on the parent": func(d *privateThreadDiscord) {
-			d.parentOverride = []*discordgo.PermissionOverwrite{{ID: fakeGuildID, Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionReadMessageHistory}}
+			d.parentOverride = []*discordgo.PermissionOverwrite{
+				{ID: fakeGuildID, Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionReadMessageHistory},
+				{ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Allow: discordgo.PermissionReadMessageHistory},
+			}
 		},
 		"no View Channel for the requester's own overwrite": func(d *privateThreadDiscord) {
 			d.parentOverride = []*discordgo.PermissionOverwrite{{ID: "user-1", Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionViewChannel}}
@@ -318,7 +341,7 @@ func TestThreadHistoryGuard_lets_a_thread_manager_read_without_being_invited(t *
 func TestThreadHistoryGuard_refuses_when_discord_denies_the_bot_access(t *testing.T) {
 	// Given
 	discord := newPrivateThreadDiscord(t)
-	discord.botSeesThread = false
+	delete(discord.threadMembers, fakeBotID)
 	s := discord.session()
 	fetcher := &countingFetcher{session: s}
 
@@ -337,7 +360,7 @@ func TestThreadHistoryGuard_fake_discord_refuses_the_bot_history_it_denies(t *te
 	// Given: the stand-in refuses the history read itself, as Discord does,
 	// so the guard's refusal above is not the only thing keeping it closed.
 	discord := newPrivateThreadDiscord(t)
-	discord.botSeesThread = false
+	delete(discord.threadMembers, fakeBotID)
 	s := discord.session()
 
 	// When
@@ -353,5 +376,18 @@ func TestThreadHistoryGuard_fake_discord_refuses_the_bot_history_it_denies(t *te
 	}
 	if _, err := s.ChannelMessageSend(fakeParentID, "hi"); err == nil {
 		t.Fatal("expected an unserved verb to be refused")
+	}
+}
+
+func TestThreadHistoryGuard_fake_discord_returns_empty_history_without_bot_read_permission(t *testing.T) {
+	discord := newPrivateThreadDiscord(t)
+	discord.parentOverride = []*discordgo.PermissionOverwrite{{
+		ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionReadMessageHistory,
+	}}
+	s := discord.session()
+
+	messages, err := s.ChannelMessages(fakeThreadID, recentMessageLimit, "", "", "")
+	if err != nil || len(messages) != 0 {
+		t.Fatalf("expected empty history for the bot, got %d messages, %v", len(messages), err)
 	}
 }

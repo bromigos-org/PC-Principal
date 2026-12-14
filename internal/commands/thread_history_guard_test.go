@@ -1,0 +1,357 @@
+package commands
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// privateThreadDiscord stands in for Discord's REST API (v10) for one guild
+// that has a text channel and a private thread under it. It serves only the
+// GET routes the guard and the history fetch use, and refuses the rest the
+// way Discord does. Its answers follow Discord's documentation, read on
+// 2026-12-14:
+//
+//   - GET /channels/{id} (https://discord.com/developers/docs/resources/channel#get-channel):
+//     404 Unknown Channel (10003) for an id it does not know, 403 Missing Access
+//     (50001) for a channel the bot cannot view (a private thread it was not
+//     invited to and cannot manage);
+//   - GET /channels/{id}/messages (#get-channel-messages): needs View Channel
+//     (403 Missing Access otherwise); without Read Message History "no
+//     messages will be returned"; limit must be 1 to 100 (400 Invalid Form
+//     Body, 50035, otherwise);
+//   - GET /channels/{id}/thread-members/{user} (#get-thread-member): "returns a
+//     404 response" when the user is not a member (Unknown Member, 10007);
+//   - GET /guilds/{id} (https://discord.com/developers/docs/resources/guild#get-guild),
+//     404 Unknown Guild (10004); GET /guilds/{id}/members/{user}
+//     (#get-guild-member), 404 Unknown Member (10007);
+//   - an unauthenticated request gets 401, an unserved route 404 with code 0,
+//     and a verb a route does not serve 405.
+//
+// The live API was not called from this run; the shapes are the documented ones.
+type privateThreadDiscord struct {
+	t *testing.T
+
+	botSeesThread  bool
+	everyonePerms  int64
+	roles          []*discordgo.Role
+	parentOverride []*discordgo.PermissionOverwrite
+	members        map[string][]string // user id -> role ids
+	threadMembers  map[string]bool
+
+	requests []string
+}
+
+const (
+	fakeGuildID  = "guild-1"
+	fakeParentID = "channel-1"
+	fakeThreadID = "thread-1"
+	fakeBotID    = "bot-1"
+)
+
+func newPrivateThreadDiscord(t *testing.T) *privateThreadDiscord {
+	return &privateThreadDiscord{
+		t:             t,
+		botSeesThread: true,
+		everyonePerms: discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory | discordgo.PermissionSendMessages,
+		members: map[string][]string{
+			fakeBotID: nil,
+			"user-1":  nil,
+		},
+		threadMembers: map[string]bool{fakeBotID: true, "user-1": true},
+	}
+}
+
+func (d *privateThreadDiscord) session() *discordgo.Session {
+	d.t.Helper()
+	s, err := discordgo.New("Bot test")
+	if err != nil {
+		d.t.Fatalf("new discord session: %v", err)
+	}
+	s.State.User = &discordgo.User{ID: fakeBotID, Bot: true}
+	s.MaxRestRetries = 0
+	s.Client = &http.Client{Transport: roundTripFunc(d.serve)}
+	return s
+}
+
+func (d *privateThreadDiscord) historyRequests() int {
+	count := 0
+	for _, request := range d.requests {
+		if strings.HasPrefix(request, "GET /channels/"+fakeThreadID+"/messages") {
+			count++
+		}
+	}
+	return count
+}
+
+func (d *privateThreadDiscord) serve(req *http.Request) (*http.Response, error) {
+	path := strings.TrimPrefix(req.URL.Path, "/api/v"+discordgo.APIVersion)
+	d.requests = append(d.requests, req.Method+" "+path)
+	if req.Header.Get("Authorization") == "" {
+		return discordError(http.StatusUnauthorized, 0, "401: Unauthorized"), nil
+	}
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	known := len(parts) >= 2 && (parts[0] == "channels" || parts[0] == "guilds")
+	if !known {
+		return discordError(http.StatusNotFound, 0, "404: Not Found"), nil
+	}
+	if req.Method != http.MethodGet {
+		return discordError(http.StatusMethodNotAllowed, 0, "405: Method Not Allowed"), nil
+	}
+	switch {
+	case parts[0] == "channels" && len(parts) == 2:
+		return d.channel(parts[1])
+	case parts[0] == "channels" && len(parts) == 3 && parts[2] == "messages":
+		return d.messages(parts[1], req)
+	case parts[0] == "channels" && len(parts) == 4 && parts[2] == "thread-members":
+		return d.threadMember(parts[1], parts[3])
+	case parts[0] == "guilds" && len(parts) == 2:
+		return d.guild(parts[1])
+	case parts[0] == "guilds" && len(parts) == 4 && parts[2] == "members":
+		return d.guildMember(parts[1], parts[3])
+	}
+	return discordError(http.StatusNotFound, 0, "404: Not Found"), nil
+}
+
+func (d *privateThreadDiscord) visible(channelID string) (bool, bool) {
+	switch channelID {
+	case fakeParentID:
+		return true, true
+	case fakeThreadID:
+		return true, d.botSeesThread
+	}
+	return false, false
+}
+
+func (d *privateThreadDiscord) channel(channelID string) (*http.Response, error) {
+	exists, sees := d.visible(channelID)
+	if !exists {
+		return discordError(http.StatusNotFound, discordgo.ErrCodeUnknownChannel, "Unknown Channel"), nil
+	}
+	if !sees {
+		return discordError(http.StatusForbidden, discordgo.ErrCodeMissingAccess, "Missing Access"), nil
+	}
+	if channelID == fakeParentID {
+		return discordJSON(d.t, &discordgo.Channel{ID: fakeParentID, GuildID: fakeGuildID, Type: discordgo.ChannelTypeGuildText, Name: "general", PermissionOverwrites: d.parentOverride}), nil
+	}
+	return discordJSON(d.t, &discordgo.Channel{ID: fakeThreadID, GuildID: fakeGuildID, ParentID: fakeParentID, Type: discordgo.ChannelTypeGuildPrivateThread, Name: "secret"}), nil
+}
+
+func (d *privateThreadDiscord) messages(channelID string, req *http.Request) (*http.Response, error) {
+	exists, sees := d.visible(channelID)
+	if !exists {
+		return discordError(http.StatusNotFound, discordgo.ErrCodeUnknownChannel, "Unknown Channel"), nil
+	}
+	if !sees {
+		return discordError(http.StatusForbidden, discordgo.ErrCodeMissingAccess, "Missing Access"), nil
+	}
+	if raw := req.URL.Query().Get("limit"); raw != "" {
+		if limit, err := strconv.Atoi(raw); err != nil || limit < 1 || limit > 100 {
+			return discordError(http.StatusBadRequest, discordgo.ErrCodeInvalidFormBody, "Invalid Form Body"), nil
+		}
+	}
+	return discordJSON(d.t, []*discordgo.Message{
+		{ID: "message-2", ChannelID: channelID, Content: "only for the invited", Author: &discordgo.User{ID: "user-2"}},
+	}), nil
+}
+
+func (d *privateThreadDiscord) threadMember(channelID, userID string) (*http.Response, error) {
+	exists, sees := d.visible(channelID)
+	if !exists {
+		return discordError(http.StatusNotFound, discordgo.ErrCodeUnknownChannel, "Unknown Channel"), nil
+	}
+	if !sees {
+		return discordError(http.StatusForbidden, discordgo.ErrCodeMissingAccess, "Missing Access"), nil
+	}
+	if channelID != fakeThreadID || !d.threadMembers[userID] {
+		return discordError(http.StatusNotFound, discordgo.ErrCodeUnknownMember, "Unknown Member"), nil
+	}
+	return discordJSON(d.t, &discordgo.ThreadMember{ID: channelID, UserID: userID}), nil
+}
+
+func (d *privateThreadDiscord) guild(guildID string) (*http.Response, error) {
+	if guildID != fakeGuildID {
+		return discordError(http.StatusNotFound, discordgo.ErrCodeUnknownGuild, "Unknown Guild"), nil
+	}
+	roles := append([]*discordgo.Role{{ID: fakeGuildID, Name: "@everyone", Permissions: d.everyonePerms}}, d.roles...)
+	return discordJSON(d.t, &discordgo.Guild{ID: fakeGuildID, Name: "Bromigos", OwnerID: "owner-1", Roles: roles}), nil
+}
+
+func (d *privateThreadDiscord) guildMember(guildID, userID string) (*http.Response, error) {
+	roles, ok := d.members[userID]
+	if guildID != fakeGuildID || !ok {
+		return discordError(http.StatusNotFound, discordgo.ErrCodeUnknownMember, "Unknown Member"), nil
+	}
+	return discordJSON(d.t, &discordgo.Member{GuildID: guildID, User: &discordgo.User{ID: userID}, Roles: roles}), nil
+}
+
+func discordError(status, code int, message string) *http.Response {
+	body, _ := json.Marshal(map[string]any{"message": message, "code": code})
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(body)))}
+}
+
+func discordJSON(t *testing.T, value any) *http.Response {
+	t.Helper()
+	body, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("encode fake Discord answer: %v", err)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(body)))}
+}
+
+// countingFetcher wraps the real ChannelMessages so a test sees every call
+// the guard makes to the history fetcher.
+type countingFetcher struct {
+	session *discordgo.Session
+	calls   int
+}
+
+func (f *countingFetcher) fetch(channelID string, limit int, beforeID, afterID, aroundID string, options ...discordgo.RequestOption) ([]*discordgo.Message, error) {
+	f.calls++
+	return f.session.ChannelMessages(channelID, limit, beforeID, afterID, aroundID, options...)
+}
+
+func assertNoHistoryRead(t *testing.T, discord *privateThreadDiscord, fetcher *countingFetcher, messages []*discordgo.Message, err error) {
+	t.Helper()
+	if !errors.Is(err, errThreadHistoryDenied) {
+		t.Fatalf("expected the guard to refuse, got %v", err)
+	}
+	if messages != nil {
+		t.Fatalf("expected no messages, got %d", len(messages))
+	}
+	if fetcher.calls != 0 {
+		t.Fatalf("expected the history fetcher never to be called, got %d calls", fetcher.calls)
+	}
+	if n := discord.historyRequests(); n != 0 {
+		t.Fatalf("expected zero history requests to Discord, got %d in %v", n, discord.requests)
+	}
+}
+
+func TestThreadHistoryGuard_reads_history_for_a_requester_with_read_access(t *testing.T) {
+	// Given
+	discord := newPrivateThreadDiscord(t)
+	s := discord.session()
+	fetcher := &countingFetcher{session: s}
+
+	// When
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+
+	// Then
+	if err != nil {
+		t.Fatalf("expected history for an invited member with read access, got %v", err)
+	}
+	if len(messages) != 1 || messages[0].Content != "only for the invited" {
+		t.Fatalf("expected the thread's message, got %#v", messages)
+	}
+	if fetcher.calls != 1 {
+		t.Fatalf("expected one history fetch, got %d", fetcher.calls)
+	}
+	want := []string{
+		"GET /channels/" + fakeThreadID,
+		"GET /channels/" + fakeParentID,
+		"GET /guilds/" + fakeGuildID,
+		"GET /guilds/" + fakeGuildID + "/members/user-1",
+		"GET /channels/" + fakeThreadID + "/thread-members/user-1",
+		"GET /channels/" + fakeThreadID + "/messages",
+	}
+	if strings.Join(discord.requests, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("expected fresh permission reads before the history read:\n%s\ngot:\n%s", strings.Join(want, "\n"), strings.Join(discord.requests, "\n"))
+	}
+}
+
+func TestThreadHistoryGuard_refuses_a_requester_without_read_access(t *testing.T) {
+	cases := map[string]func(d *privateThreadDiscord){
+		"no Read Message History on the parent": func(d *privateThreadDiscord) {
+			d.parentOverride = []*discordgo.PermissionOverwrite{{ID: fakeGuildID, Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionReadMessageHistory}}
+		},
+		"no View Channel for the requester's own overwrite": func(d *privateThreadDiscord) {
+			d.parentOverride = []*discordgo.PermissionOverwrite{{ID: "user-1", Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionViewChannel}}
+		},
+		"not invited to the private thread": func(d *privateThreadDiscord) {
+			delete(d.threadMembers, "user-1")
+		},
+		"not in the guild any more": func(d *privateThreadDiscord) {
+			delete(d.members, "user-1")
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			discord := newPrivateThreadDiscord(t)
+			setup(discord)
+			s := discord.session()
+			fetcher := &countingFetcher{session: s}
+
+			// When
+			messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+
+			// Then
+			assertNoHistoryRead(t, discord, fetcher, messages, err)
+		})
+	}
+}
+
+func TestThreadHistoryGuard_lets_a_thread_manager_read_without_being_invited(t *testing.T) {
+	// Given
+	discord := newPrivateThreadDiscord(t)
+	discord.roles = []*discordgo.Role{{ID: "role-mod", Name: "mod", Permissions: discordgo.PermissionManageThreads}}
+	discord.members["user-1"] = []string{"role-mod"}
+	delete(discord.threadMembers, "user-1")
+	s := discord.session()
+	fetcher := &countingFetcher{session: s}
+
+	// When
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+
+	// Then
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("expected a member with Manage Threads to read the private thread, got %d messages, %v", len(messages), err)
+	}
+}
+
+func TestThreadHistoryGuard_refuses_when_discord_denies_the_bot_access(t *testing.T) {
+	// Given
+	discord := newPrivateThreadDiscord(t)
+	discord.botSeesThread = false
+	s := discord.session()
+	fetcher := &countingFetcher{session: s}
+
+	// When
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+
+	// Then
+	assertNoHistoryRead(t, discord, fetcher, messages, err)
+	var restErr *discordgo.RESTError
+	if !errors.As(err, &restErr) || restErr.Message == nil || restErr.Message.Code != discordgo.ErrCodeMissingAccess {
+		t.Fatalf("expected Discord's Missing Access to be kept in the error, got %v", err)
+	}
+}
+
+func TestThreadHistoryGuard_fake_discord_refuses_the_bot_history_it_denies(t *testing.T) {
+	// Given: the stand-in refuses the history read itself, as Discord does,
+	// so the guard's refusal above is not the only thing keeping it closed.
+	discord := newPrivateThreadDiscord(t)
+	discord.botSeesThread = false
+	s := discord.session()
+
+	// When
+	_, err := s.ChannelMessages(fakeThreadID, recentMessageLimit, "", "", "")
+
+	// Then
+	var restErr *discordgo.RESTError
+	if !errors.As(err, &restErr) || restErr.Response.StatusCode != http.StatusForbidden || restErr.Message.Code != discordgo.ErrCodeMissingAccess {
+		t.Fatalf("expected 403 Missing Access, got %v", err)
+	}
+	if _, err := s.ChannelMessages(fakeParentID, 0, "", "", ""); err != nil {
+		t.Fatalf("expected the default limit to be served, got %v", err)
+	}
+	if _, err := s.ChannelMessageSend(fakeParentID, "hi"); err == nil {
+		t.Fatal("expected an unserved verb to be refused")
+	}
+}

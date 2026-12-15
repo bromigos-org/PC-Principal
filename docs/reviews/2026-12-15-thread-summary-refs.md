@@ -21,11 +21,12 @@ thread-summary command. So this record cannot give a fetchable commit, a
 handler path, where such a command reads thread history, or where it posts
 the summary.
 
-The `hey` handler (`internal/commands/hey.go`, `internal/commands/hey_thread.go`)
-and the moderation handlers (`internal/commands/moderation.go`,
-`internal/commands/moderator.go`, `internal/commands/delete.go`) are not
-substitutes for the thread-summary command. They were ruled out, not used
-in its place.
+The hey and moderation handlers are not substitutes for the thread-summary
+command. They were ruled out, not used in its place:
+
+- hey: `internal/commands/hey.go`, `internal/commands/hey_thread.go`.
+- moderation: `internal/commands/moderation.go`,
+  `internal/commands/moderator.go`, `internal/commands/delete.go`.
 
 ## Branches
 

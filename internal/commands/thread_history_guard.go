@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/bwmarrin/discordgo"
@@ -11,9 +10,6 @@ import (
 // channel to read the thread's earlier messages. Threads have no permission
 // overwrites of their own: Discord takes them from the parent channel.
 const threadHistoryReadPermissions = discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory
-
-// errThreadHistoryDenied marks every refusal of the guard below.
-var errThreadHistoryDenied = errors.New("thread history read refused")
 
 // threadAccessReader is the set of live Discord reads the guard makes before
 // it lets history be fetched. *discordgo.Session satisfies it; each method is
@@ -45,42 +41,48 @@ type threadHistoryFetcher func(channelID string, limit int, beforeID, afterID, a
 // and never calls fetch. It is not wired into a command yet: PC-Principal#65
 // tests the decision on its own and leaves command behaviour unchanged.
 func guardedThreadHistory(discord threadAccessReader, fetch threadHistoryFetcher, threadID, requesterID, beforeID string, limit int) ([]*discordgo.Message, error) {
-	if err := checkThreadHistoryAccess(discord, threadID, requesterID); err != nil {
-		return nil, err
-	}
-	return fetch(threadID, limit, beforeID, "", "")
+	return fetchAuthorizedThreadHistory(func() (threadHistoryAccess, error) {
+		return readThreadHistoryAccess(discord, threadID, requesterID)
+	}, func() ([]*discordgo.Message, error) {
+		return fetch(threadID, limit, beforeID, "", "")
+	})
 }
 
-func checkThreadHistoryAccess(discord threadAccessReader, threadID, requesterID string) error {
+func readThreadHistoryAccess(discord threadAccessReader, threadID, requesterID string) (threadHistoryAccess, error) {
 	thread, err := discord.Channel(threadID)
 	if err != nil {
-		return fmt.Errorf("%w: bot cannot read thread %s: %w", errThreadHistoryDenied, threadID, err)
+		return threadHistoryAccess{}, fmt.Errorf("%w: bot cannot read thread %s: %w", errThreadHistoryDenied, threadID, err)
 	}
 	if !thread.IsThread() {
-		return fmt.Errorf("%w: channel %s is not a thread", errThreadHistoryDenied, threadID)
+		return threadHistoryAccess{}, fmt.Errorf("%w: channel %s is not a thread", errThreadHistoryDenied, threadID)
 	}
 	parent, err := discord.Channel(thread.ParentID)
 	if err != nil {
-		return fmt.Errorf("%w: bot cannot read parent channel %s: %w", errThreadHistoryDenied, thread.ParentID, err)
+		return threadHistoryAccess{}, fmt.Errorf("%w: bot cannot read parent channel %s: %w", errThreadHistoryDenied, thread.ParentID, err)
 	}
 	guild, err := discord.Guild(thread.GuildID)
 	if err != nil {
-		return fmt.Errorf("%w: cannot read guild %s: %w", errThreadHistoryDenied, thread.GuildID, err)
+		return threadHistoryAccess{}, fmt.Errorf("%w: cannot read guild %s: %w", errThreadHistoryDenied, thread.GuildID, err)
 	}
 	member, err := discord.GuildMember(guild.ID, requesterID)
 	if err != nil {
-		return fmt.Errorf("%w: cannot read requester %s: %w", errThreadHistoryDenied, requesterID, err)
+		return threadHistoryAccess{}, fmt.Errorf("%w: cannot read requester %s: %w", errThreadHistoryDenied, requesterID, err)
 	}
 	permissions := channelPermissions(guild, parent, requesterID, member.Roles)
-	if permissions&threadHistoryReadPermissions != threadHistoryReadPermissions {
-		return fmt.Errorf("%w: requester %s lacks View Channel or Read Message History in %s", errThreadHistoryDenied, requesterID, parent.ID)
+	access := threadHistoryAccess{
+		requesterID: requesterID,
+		parentID:    parent.ID,
+		canRead:     permissions&threadHistoryReadPermissions == threadHistoryReadPermissions,
 	}
 	if thread.Type == discordgo.ChannelTypeGuildPrivateThread && permissions&discordgo.PermissionManageThreads == 0 {
-		if _, err := discord.ThreadMember(thread.ID, requesterID, false); err != nil {
-			return fmt.Errorf("%w: requester %s is not a member of private thread %s: %w", errThreadHistoryDenied, requesterID, thread.ID, err)
+		access.checkMembership = func() error {
+			if _, err := discord.ThreadMember(thread.ID, requesterID, false); err != nil {
+				return fmt.Errorf("%w: requester %s is not a member of private thread %s: %w", errThreadHistoryDenied, requesterID, thread.ID, err)
+			}
+			return nil
 		}
 	}
-	return nil
+	return access, nil
 }
 
 // channelPermissions computes a member's permissions in a channel the way

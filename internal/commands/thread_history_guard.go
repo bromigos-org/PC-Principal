@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -69,6 +70,12 @@ func readThreadHistoryAccess(discord threadAccessReader, threadID, requesterID s
 		return threadHistoryAccess{}, fmt.Errorf("%w: cannot read requester %s: %w", errThreadHistoryDenied, requesterID, err)
 	}
 	permissions := channelPermissions(guild, parent, requesterID, member.Roles)
+	// Discord v10 limits timed-out members to View Channel and Read Message
+	// History, with exemptions for owners and administrators.
+	// https://discord.com/developers/docs/topics/permissions#permissions-for-timed-out-members
+	if until := member.CommunicationDisabledUntil; until != nil && until.After(time.Now()) && permissions&discordgo.PermissionAdministrator == 0 {
+		permissions &= threadHistoryReadPermissions
+	}
 	access := threadHistoryAccess{
 		requesterID: requesterID,
 		parentID:    parent.ID,

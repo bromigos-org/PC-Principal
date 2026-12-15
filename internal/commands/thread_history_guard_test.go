@@ -15,8 +15,8 @@ import (
 // privateThreadDiscord stands in for Discord's REST API (v10) for one guild
 // that has a text channel and a private thread under it. It serves only the
 // GET routes the guard and the history fetch use, and refuses the rest the
-// way Discord does. Its answers follow Discord's documentation, read on
-// 2026-12-14:
+// way Discord does. Its answers follow Discord's documentation as cited for
+// the 2026-12-14 review of PC-Principal#65:
 //
 //   - GET /channels/{id} (https://discord.com/developers/docs/resources/channel#get-channel):
 //     404 Unknown Channel (10003) for an id it does not know, 403 Missing Access
@@ -28,14 +28,20 @@ import (
 //     will be returned". The fixture uses 403 Missing Access for a channel
 //     the bot cannot view, and an empty array for a visible channel without
 //     history permission. Limit must be 1 to 100 (400 Invalid Form Body,
-//     50035, otherwise);
+//     50035, otherwise). The before, after, and around cursors are
+//     snowflakes and mutually exclusive. Discord's Snowflakes reference
+//     (https://discord.com/developers/docs/reference#snowflakes) defines
+//     their unsigned 64-bit representation;
 //   - GET /channels/{id}/thread-members/{user} (#get-thread-member): "returns a
 //     404 response" when the user is not a member (Unknown Member, 10007);
 //   - GET /guilds/{id} (https://discord.com/developers/docs/resources/guild#get-guild),
 //     404 Unknown Guild (10004); GET /guilds/{id}/members/{user}
 //     (#get-guild-member), 404 Unknown Member (10007);
-//   - an unauthenticated request gets 401, an unserved route 404 with code 0,
-//     and a verb a route does not serve 405.
+//   - Authentication (https://discord.com/developers/docs/reference#authentication):
+//     bot requests use the Bot scheme with the configured bot credential.
+//     The fixture accepts only its test-local authorization value and
+//     returns 401 otherwise. It returns 404 with code 0 for an unserved
+//     route and 405 for a verb a route does not serve.
 //
 // The live API was not called from this run; the shapes are the documented ones.
 type privateThreadDiscord struct {
@@ -51,10 +57,11 @@ type privateThreadDiscord struct {
 }
 
 const (
-	fakeGuildID  = "guild-1"
-	fakeParentID = "channel-1"
-	fakeThreadID = "thread-1"
-	fakeBotID    = "bot-1"
+	fakeGuildID     = "guild-1"
+	fakeParentID    = "channel-1"
+	fakeThreadID    = "thread-1"
+	fakeBotID       = "bot-1"
+	historyBeforeID = "1300000000000000009"
 )
 
 func newPrivateThreadDiscord(t *testing.T) *privateThreadDiscord {
@@ -69,9 +76,14 @@ func newPrivateThreadDiscord(t *testing.T) *privateThreadDiscord {
 	}
 }
 
+func (d *privateThreadDiscord) botAuthorization() string {
+	// Use a test name as the opaque fixture value, with no Discord credential.
+	return "Bot " + d.t.Name()
+}
+
 func (d *privateThreadDiscord) session() *discordgo.Session {
 	d.t.Helper()
-	s, err := discordgo.New("Bot test")
+	s, err := discordgo.New(d.botAuthorization())
 	if err != nil {
 		d.t.Fatalf("new discord session: %v", err)
 	}
@@ -94,7 +106,7 @@ func (d *privateThreadDiscord) historyRequests() int {
 func (d *privateThreadDiscord) serve(req *http.Request) (*http.Response, error) {
 	path := strings.TrimPrefix(req.URL.Path, "/api/v"+discordgo.APIVersion)
 	d.requests = append(d.requests, req.Method+" "+path)
-	if req.Header.Get("Authorization") == "" {
+	if req.Header.Get("Authorization") != d.botAuthorization() {
 		return discordError(http.StatusUnauthorized, 0, "401: Unauthorized"), nil
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
@@ -171,16 +183,31 @@ func (d *privateThreadDiscord) messages(channelID string, req *http.Request) (*h
 	if !sees {
 		return discordError(http.StatusForbidden, discordgo.ErrCodeMissingAccess, "Missing Access"), nil
 	}
-	if raw := req.URL.Query().Get("limit"); raw != "" {
-		if limit, err := strconv.Atoi(raw); err != nil || limit < 1 || limit > 100 {
+	query := req.URL.Query()
+	if query.Has("limit") {
+		if limit, err := strconv.Atoi(query.Get("limit")); err != nil || limit < 1 || limit > 100 {
 			return discordError(http.StatusBadRequest, discordgo.ErrCodeInvalidFormBody, "Invalid Form Body"), nil
 		}
+	}
+	var hasCursor bool
+	for _, name := range []string{"before", "after", "around"} {
+		values, present := query[name]
+		if !present {
+			continue
+		}
+		if hasCursor || len(values) != 1 {
+			return discordError(http.StatusBadRequest, discordgo.ErrCodeInvalidFormBody, "Invalid Form Body"), nil
+		}
+		if _, err := strconv.ParseUint(values[0], 10, 64); err != nil {
+			return discordError(http.StatusBadRequest, discordgo.ErrCodeInvalidFormBody, "Invalid Form Body"), nil
+		}
+		hasCursor = true
 	}
 	if d.botPermissions()&discordgo.PermissionReadMessageHistory == 0 {
 		return discordJSON(d.t, []*discordgo.Message{}), nil
 	}
 	return discordJSON(d.t, []*discordgo.Message{
-		{ID: "message-2", ChannelID: channelID, Content: "only for the invited", Author: &discordgo.User{ID: "user-2"}},
+		{ID: "1300000000000000002", ChannelID: channelID, Content: "only for the invited", Author: &discordgo.User{ID: "user-2"}},
 	}), nil
 }
 
@@ -263,7 +290,7 @@ func TestThreadHistoryGuard_reads_history_for_a_requester_with_read_access(t *te
 	fetcher := &countingFetcher{session: s}
 
 	// When
-	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", historyBeforeID, recentMessageLimit)
 
 	// Then
 	if err != nil {
@@ -315,7 +342,7 @@ func TestThreadHistoryGuard_refuses_a_requester_without_read_access(t *testing.T
 			fetcher := &countingFetcher{session: s}
 
 			// When
-			messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+			messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", historyBeforeID, recentMessageLimit)
 
 			// Then
 			assertNoHistoryRead(t, discord, fetcher, messages, err)
@@ -333,7 +360,7 @@ func TestThreadHistoryGuard_lets_a_thread_manager_read_without_being_invited(t *
 	fetcher := &countingFetcher{session: s}
 
 	// When
-	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", historyBeforeID, recentMessageLimit)
 
 	// Then
 	if err != nil || len(messages) != 1 {
@@ -349,7 +376,7 @@ func TestThreadHistoryGuard_refuses_when_discord_denies_the_bot_access(t *testin
 	fetcher := &countingFetcher{session: s}
 
 	// When
-	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", historyBeforeID, recentMessageLimit)
 
 	// Then
 	assertNoHistoryRead(t, discord, fetcher, messages, err)
@@ -382,6 +409,62 @@ func TestThreadHistoryGuard_fake_discord_refuses_the_bot_history_it_denies(t *te
 	}
 }
 
+func TestThreadHistoryGuard_fake_discord_rejects_invalid_history_queries(t *testing.T) {
+	d := newPrivateThreadDiscord(t)
+	s := d.session()
+	for _, tc := range []struct {
+		name                  string
+		limit                 int
+		before, after, around string
+	}{
+		{name: "invalid before", before: "message-9"},
+		{name: "invalid after", after: "-1"},
+		{name: "overflowing around", around: "18446744073709551616"},
+		{name: "before and after", before: historyBeforeID, after: historyBeforeID},
+		{name: "before and around", before: historyBeforeID, around: historyBeforeID},
+		{name: "after and around", after: historyBeforeID, around: historyBeforeID},
+		{name: "limit out of range", limit: 101},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := s.ChannelMessages(fakeThreadID, tc.limit, tc.before, tc.after, tc.around)
+			var restErr *discordgo.RESTError
+			if !errors.As(err, &restErr) || restErr.Response.StatusCode != http.StatusBadRequest ||
+				restErr.Message == nil || restErr.Message.Code != discordgo.ErrCodeInvalidFormBody {
+				t.Fatalf("expected 400 Invalid Form Body, got %v", err)
+			}
+		})
+	}
+}
+
+func TestThreadHistoryGuard_fake_discord_rejects_invalid_authentication(t *testing.T) {
+	d := newPrivateThreadDiscord(t)
+	s := d.session()
+	for name, authorization := range map[string]string{
+		"missing":      "",
+		"malformed":    "Bot",
+		"wrong scheme": "Bearer " + strings.TrimPrefix(s.Token, "Bot "),
+		"wrong bot":    "Bot " + t.Name() + "-other",
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodGet, discordgo.EndpointChannelMessages(fakeThreadID), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if authorization != "" {
+				req.Header.Set("Authorization", authorization)
+			}
+			resp, err := s.Client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Errorf("expected HTTP 401, got %d", resp.StatusCode)
+			}
+		})
+	}
+}
+
 func TestThreadHistoryGuard_fake_discord_returns_empty_history_without_bot_read_permission(t *testing.T) {
 	discord := newPrivateThreadDiscord(t)
 	discord.parentOverride = []*discordgo.PermissionOverwrite{{
@@ -390,7 +473,7 @@ func TestThreadHistoryGuard_fake_discord_returns_empty_history_without_bot_read_
 	s := discord.session()
 	fetcher := &countingFetcher{session: s}
 
-	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", "message-9", recentMessageLimit)
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, "user-1", historyBeforeID, recentMessageLimit)
 	if err != nil || len(messages) != 0 {
 		t.Fatalf("expected empty history for the bot, got %d messages, %v", len(messages), err)
 	}

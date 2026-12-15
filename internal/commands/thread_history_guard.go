@@ -30,10 +30,12 @@ type threadAccessReader interface {
 type threadHistoryFetcher func(channelID string, limit int, beforeID, afterID, aroundID string, options ...discordgo.RequestOption) ([]*discordgo.Message, error)
 
 // guardedThreadHistory reads a thread's history for requesterID only after
-// fresh Discord reads show that both the bot and the requester may read it:
+// fresh Discord reads establish the bot's visibility and the requester's read access:
 //
 //   - the bot: Discord answers GET /channels/{thread} with 403 Missing Access
-//     when the bot cannot see the thread; any error there refuses;
+//     when the bot cannot see the thread; any error there refuses. Discord
+//     can return an empty history for a visible thread when the bot lacks
+//     Read Message History;
 //   - the requester: View Channel and Read Message History on the parent
 //     channel (guild roles, then the parent's overwrites, as Discord computes
 //     them), and, for a private thread, membership of the thread unless they

@@ -1,0 +1,140 @@
+package commands
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// threadHistoryReadPermissions are what a member needs on a thread's parent
+// channel to read the thread's earlier messages. Threads have no permission
+// overwrites of their own: Discord takes them from the parent channel.
+const threadHistoryReadPermissions = discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory
+
+// threadAccessReader is the set of live Discord reads the guard makes before
+// it lets history be fetched. *discordgo.Session satisfies it; each method is
+// a REST request, never a read of the gateway's cached state, so the decision
+// rests on what Discord says now.
+type threadAccessReader interface {
+	Channel(channelID string, options ...discordgo.RequestOption) (*discordgo.Channel, error)
+	Guild(guildID string, options ...discordgo.RequestOption) (*discordgo.Guild, error)
+	GuildMember(guildID, userID string, options ...discordgo.RequestOption) (*discordgo.Member, error)
+	ThreadMember(threadID, memberID string, withMember bool, options ...discordgo.RequestOption) (*discordgo.ThreadMember, error)
+}
+
+// threadHistoryFetcher has the shape of (*discordgo.Session).ChannelMessages.
+type threadHistoryFetcher func(channelID string, limit int, beforeID, afterID, aroundID string, options ...discordgo.RequestOption) ([]*discordgo.Message, error)
+
+// guardedThreadHistory reads a thread's history for requesterID only after
+// fresh Discord reads establish the bot's visibility and the requester's read access:
+//
+//   - the bot: Discord answers GET /channels/{thread} with 403 Missing Access
+//     when the bot cannot see the thread; any error there refuses. Discord
+//     can return an empty history for a visible thread when the bot lacks
+//     Read Message History;
+//   - the requester: View Channel and Read Message History on the parent
+//     channel (guild roles, then the parent's overwrites, as Discord computes
+//     them), and, for a private thread, membership of the thread unless they
+//     hold Manage Threads.
+//
+// Any refusal or failed read returns an error wrapping errThreadHistoryDenied
+// and never calls fetch. It is not wired into a command yet: PC-Principal#65
+// tests the decision on its own and leaves command behaviour unchanged.
+func guardedThreadHistory(discord threadAccessReader, fetch threadHistoryFetcher, threadID, requesterID, beforeID string, limit int) ([]*discordgo.Message, error) {
+	return fetchAuthorizedThreadHistory(func() (threadHistoryAccess, error) {
+		return readThreadHistoryAccess(discord, threadID, requesterID)
+	}, func() ([]*discordgo.Message, error) {
+		return fetch(threadID, limit, beforeID, "", "")
+	})
+}
+
+func readThreadHistoryAccess(discord threadAccessReader, threadID, requesterID string) (threadHistoryAccess, error) {
+	thread, err := discord.Channel(threadID)
+	if err != nil {
+		return threadHistoryAccess{}, fmt.Errorf("%w: bot cannot read thread %s: %w", errThreadHistoryDenied, threadID, err)
+	}
+	if !thread.IsThread() {
+		return threadHistoryAccess{}, fmt.Errorf("%w: channel %s is not a thread", errThreadHistoryDenied, threadID)
+	}
+	parent, err := discord.Channel(thread.ParentID)
+	if err != nil {
+		return threadHistoryAccess{}, fmt.Errorf("%w: bot cannot read parent channel %s: %w", errThreadHistoryDenied, thread.ParentID, err)
+	}
+	guild, err := discord.Guild(thread.GuildID)
+	if err != nil {
+		return threadHistoryAccess{}, fmt.Errorf("%w: cannot read guild %s: %w", errThreadHistoryDenied, thread.GuildID, err)
+	}
+	member, err := discord.GuildMember(guild.ID, requesterID)
+	if err != nil {
+		return threadHistoryAccess{}, fmt.Errorf("%w: cannot read requester %s: %w", errThreadHistoryDenied, requesterID, err)
+	}
+	permissions := channelPermissions(guild, parent, requesterID, member.Roles)
+	// Discord v10 limits timed-out members to View Channel and Read Message
+	// History, with exemptions for owners and administrators.
+	// https://discord.com/developers/docs/topics/permissions#permissions-for-timed-out-members
+	if until := member.CommunicationDisabledUntil; until != nil && until.After(time.Now()) && permissions&discordgo.PermissionAdministrator == 0 {
+		permissions &= threadHistoryReadPermissions
+	}
+	access := threadHistoryAccess{
+		requesterID: requesterID,
+		parentID:    parent.ID,
+		canRead:     permissions&threadHistoryReadPermissions == threadHistoryReadPermissions,
+	}
+	if thread.Type == discordgo.ChannelTypeGuildPrivateThread && permissions&discordgo.PermissionManageThreads == 0 {
+		access.checkMembership = func() error {
+			if _, err := discord.ThreadMember(thread.ID, requesterID, false); err != nil {
+				return fmt.Errorf("%w: requester %s is not a member of private thread %s: %w", errThreadHistoryDenied, requesterID, thread.ID, err)
+			}
+			return nil
+		}
+	}
+	return access, nil
+}
+
+// channelPermissions computes a member's permissions in a channel the way
+// Discord documents it (https://discord.com/developers/docs/topics/permissions,
+// "Permission Overwrites"): the guild owner has all; @everyone's role, then the
+// member's roles; Administrator grants all; then the channel's @everyone
+// overwrite, the member's role overwrites together, and the member's own
+// overwrite, each removing its denies before adding its allows.
+func channelPermissions(guild *discordgo.Guild, channel *discordgo.Channel, userID string, roleIDs []string) int64 {
+	if userID == guild.OwnerID {
+		return discordgo.PermissionAll
+	}
+	held := make(map[string]bool, len(roleIDs))
+	for _, id := range roleIDs {
+		held[id] = true
+	}
+	var permissions int64
+	for _, role := range guild.Roles {
+		if role.ID == guild.ID || held[role.ID] {
+			permissions |= role.Permissions
+		}
+	}
+	if permissions&discordgo.PermissionAdministrator != 0 {
+		return discordgo.PermissionAll
+	}
+	for _, overwrite := range channel.PermissionOverwrites {
+		if overwrite.Type == discordgo.PermissionOverwriteTypeRole && overwrite.ID == guild.ID {
+			permissions &^= overwrite.Deny
+			permissions |= overwrite.Allow
+		}
+	}
+	var deny, allow int64
+	for _, overwrite := range channel.PermissionOverwrites {
+		if overwrite.Type == discordgo.PermissionOverwriteTypeRole && overwrite.ID != guild.ID && held[overwrite.ID] {
+			deny |= overwrite.Deny
+			allow |= overwrite.Allow
+		}
+	}
+	permissions &^= deny
+	permissions |= allow
+	for _, overwrite := range channel.PermissionOverwrites {
+		if overwrite.Type == discordgo.PermissionOverwriteTypeMember && overwrite.ID == userID {
+			permissions &^= overwrite.Deny
+			permissions |= overwrite.Allow
+		}
+	}
+	return permissions
+}

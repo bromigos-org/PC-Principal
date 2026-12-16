@@ -422,11 +422,19 @@ minute per room, and 30 a second overall.
 
 ## Who may have a thread read
 
-PC-Principal#67 added a check the bot runs before it reads the earlier
-messages of a thread for a member. The check asks Discord at that moment
-and does not trust what the bot remembers. It reads the thread, its parent
-channel, the server and the asking member, and lets the history be read
-only when all of these hold:
+Not in use yet. PC-Principal#67 added a check for reading a thread's
+history, but no command calls it yet. Nothing a member does today runs it,
+so the bot posts no refusal and no timeout notice; the check only hands an
+error back to code that calls it. The thread-summary command it was written
+for is not in this repository (see
+`docs/reviews/2026-12-15-thread-summary-refs.md`). Mentions and `chat`
+threads still read the recent messages of the channel they are written in,
+as before, without this check.
+
+What follows is what the check does when code calls it for a member. The
+check asks Discord at that moment and does not trust what the bot
+remembers. It reads the thread, its parent channel, the server and the
+asking member, and lets the history be read only when all of these hold:
 
 - The bot can see the thread and its parent channel.
 - The asking member has View Channel and Read Message History in the
@@ -441,19 +449,26 @@ only when all of these hold:
   Threads to read a private thread they were not added to. The server
   owner and administrators are exempt.
 
-When any of these fails, the bot reads nothing from the thread. The same
-happens when one of the check's reads from Discord fails: Discord refuses
-it, it errors, or it runs past the Discord library's time limit (20
-seconds by default; the bot does not change it). The check never retries
-and never falls back to what the bot remembers. Asking again runs it again.
+If any of these fails, the check refuses, and
+the bot reads nothing from the thread. The same happens when one of the
+check's reads from Discord fails: Discord refuses it, it errors, or it
+runs past the Discord library's time limit.
 
-What a member sees today: nothing. No command calls the check yet, so the
-bot posts no refusal and no timeout notice; the check only hands an error
-back to code that calls it. The thread-summary command it was written for
-is not in this repository (see
-`docs/reviews/2026-12-15-thread-summary-refs.md`). Mentions and `chat`
-threads still read the recent messages of the channel they are written in,
-as before, without this check.
+That limit is 20 seconds for each request. The bot makes its Discord
+session with the library's defaults and does not change them. The library
+is discordgo, at the version `go.mod` pins
+(`v0.29.1-0.20260214123928-f43dd94faaac`); its `New` sets
+`Client: &http.Client{Timeout: (20 * time.Second)}` (line 46 of its
+`discord.go`).
+
+The check itself never retries and never falls back to what the bot
+remembers; asking again runs it again. The library retries some answers on
+its own before the check sees them, as it does for every request the bot
+makes: a 502 Bad Gateway up to 3 more times (`MaxRestRetries: 3`, line 45
+of `discord.go`), and a 429 rate limit after the wait Discord asks for
+(`ShouldRetryOnRateLimit: true`, line 42). A request that runs out of time
+is not retried: the library returns the error as soon as `Client.Do` fails
+(`RequestWithLockedBucket` in its `restapi.go`), and the check refuses.
 
 ## Test
 
@@ -693,14 +708,14 @@ meant is for whoever runs the bot to decide; this section only records it.
 
 | Line | Text on it | What it shows |
 |---|---|---|
-| `README.md:426` | `The check asks Discord at that moment` | The guide says the check reads Discord live. |
-| `README.md:431` | `The bot can see the thread and its parent channel.` | The bot's own access is checked. |
-| `README.md:432` | `View Channel and Read Message History` | The member's two permissions. |
-| `README.md:437` | `In a private thread, the member has been added` | Private threads need membership. |
-| `README.md:439` | `A member who is timed out keeps only View Channel` | Timed-out members keep only those two. |
-| `README.md:444` | `the bot reads nothing from the thread` | A refusal reads nothing. |
-| `README.md:446` | `it runs past the Discord library's time limit` | A failed or timed-out read refuses too. |
-| `README.md:450` | `No command calls the check yet` | No member sees a refusal today. |
+| `README.md:425` | `Not in use yet.` | The guide opens by saying no member can trigger it today. |
+| `README.md:426` | `no command calls it yet` | No command calls the check. |
+| `README.md:435` | `check asks Discord at that moment` | When called, the check reads Discord live. |
+| `README.md:439` | `The bot can see the thread and its parent channel.` | The bot's own access is checked. |
+| `README.md:440` | `View Channel and Read Message History` | The member's two permissions. |
+| `README.md:445` | `In a private thread, the member has been added` | Private threads need membership. |
+| `README.md:447` | `A member who is timed out keeps only View Channel` | Timed-out members keep only those two. |
+| `README.md:453` | `the bot reads nothing from the thread` | A refusal reads nothing. |
 | `internal/commands/thread_history_guard.go:13` | `discordgo.PermissionViewChannel` | View Channel and Read Message History are needed. |
 | `internal/commands/thread_history_guard.go:20` | `Channel(channelID string` | The reads are Discord REST requests, not cache. |
 | `internal/commands/thread_history_guard.go:53` | `thread, err := discord.Channel(threadID)` | The bot must be able to read the thread. |
@@ -714,11 +729,11 @@ meant is for whoever runs the bot to decide; this section only records it.
 | `internal/commands/thread_history_guard.go:103` | `return discordgo.PermissionAll` | The server owner has every permission. |
 | `internal/commands/thread_history_guard.go:116` | `return discordgo.PermissionAll` | So do administrators. |
 | `internal/commands/thread_history_access.go:20` | `if err != nil {` | Any failed read, a timed-out one too, stops the check. |
-| `internal/commands/thread_history_access.go:21` | `return nil, err` | And nothing is fetched. |
 | `internal/commands/thread_history_access.go:23` | `if !access.canRead {` | Missing permissions refuse. |
 | `internal/commands/thread_history_access.go:31` | `return fetch()` | History is read only after every check passes. |
 | `internal/commands/thread_history_guard.go:42` | `It is not wired into a command yet` | The code says no command uses it. |
-| `internal/run/run.go:68` | `discordgo.New("Bot " + token)` | The bot keeps the library's default HTTP client and its time limit. |
+| `internal/run/run.go:68` | `discordgo.New("Bot " + token)` | The bot makes its session with the library's defaults: its HTTP time limit and retries. |
+| `go.mod:12` | `github.com/bwmarrin/discordgo v0.29.1-0.20260214123928-f43dd94faaac` | The pinned library version whose defaults the guide quotes. |
 | `internal/commands/conversation_context.go:35` | `s.ChannelMessages(m.ChannelID, recentMessageLimit, m.ID, "", "")` | Mentions and threads read recent messages without the check. |
 
 `guardedThreadHistory` and `fetchAuthorizedThreadHistory` have no caller

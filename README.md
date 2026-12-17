@@ -470,6 +470,19 @@ of `discord.go`), and a 429 rate limit after the wait Discord asks for
 is not retried: the library returns the error as soon as `Client.Do` fails
 (`RequestWithLockedBucket` in its `restapi.go`), and the check refuses.
 
+Two dated review records are historical: they describe the repository as it
+was on the day they were written, and they are kept as written, not updated.
+`docs/reviews/2026-12-15-thread-summary-refs.md` lists the refs the remote
+advertised on 2026-12-15. `docs/reviews/2026-12-09-readme.md` reviewed this
+README at commit `f4bc0d9`, so its README line numbers and quotes are those
+of that commit, before this section existed. What the check does today is
+pinned by the tests PC-Principal#67 added, which `go test ./...` runs:
+`internal/commands/thread_history_guard_test.go` (the permission rules, run
+against a fake Discord that refuses what Discord refuses) and
+`internal/commands/thread_history_access_test.go` (history is read only
+after every check passes, and not at all when Discord denies the bot or the
+member is not in the private thread).
+
 ## Test
 
 ```bash

@@ -104,7 +104,9 @@ func Init() {
 	}
 	releaseCtx, stopReleaseWatch := context.WithCancel(context.Background())
 	defer stopReleaseWatch()
-	go loadReleaseWatch(store.Client(), &http.Client{Timeout: 10 * time.Second}, releaseAPI).run(releaseCtx)
+	watch := loadReleaseWatch(store.Client(), &http.Client{Timeout: 10 * time.Second}, releaseAPI)
+	watch.configureAnnouncements(dg)
+	go watch.run(releaseCtx)
 
 	logPreflightWarnings(preflight.NewProbe(preflight.NewDiscordGoClient(dg), preflight.Config{Intents: dg.Identify.Intents}).Run(context.Background()))
 	runHistoryBackfill(dg, memoryClient)

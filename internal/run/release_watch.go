@@ -12,7 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/bwmarrin/discordgo"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -30,6 +32,8 @@ type releaseWatch struct {
 	redis   *redis.Client
 	http    *http.Client
 	api     string
+	discord *discordgo.Session
+	channel string
 }
 
 func loadReleaseWatch(client *redis.Client, httpClient *http.Client, api string) releaseWatch {
@@ -110,21 +114,26 @@ func (w releaseWatch) poll(ctx context.Context) (int64, error) {
 func (w releaseWatch) pollRepo(ctx context.Context, repo string) (int64, error) {
 	// Read every page before recording anything, so a failed later page
 	// leaves the project's seen set as it was.
-	var ids []any
+	var releases []watchedRelease
 	for page := 1; ; page++ {
-		pageIDs, more, err := w.readPage(ctx, repo, page)
+		pageReleases, more, err := w.readPage(ctx, repo, page)
 		if err != nil {
 			return 0, err
 		}
-		for _, id := range pageIDs {
-			ids = append(ids, id)
-		}
+		releases = append(releases, pageReleases...)
 		if !more {
 			break
 		}
 	}
-	if len(ids) == 0 {
+	if len(releases) == 0 {
 		return 0, nil
+	}
+	if w.discord != nil && w.channel != "" {
+		return w.announce(ctx, repo, releases)
+	}
+	ids := make([]any, 0, len(releases))
+	for _, release := range releases {
+		ids = append(ids, strconv.FormatInt(release.ID, 10))
 	}
 	// SADD records the IDs and reports how many it had not seen, atomically.
 	added, err := w.redis.SAdd(ctx, releaseSeenKey+repo, ids...).Result()
@@ -134,7 +143,7 @@ func (w releaseWatch) pollRepo(ctx context.Context, repo string) (int64, error) 
 	return added, nil
 }
 
-func (w releaseWatch) readPage(ctx context.Context, repo string, page int) ([]string, bool, error) {
+func (w releaseWatch) readPage(ctx context.Context, repo string, page int) ([]watchedRelease, bool, error) {
 	endpoint := fmt.Sprintf("%s/repos/bromigos-org/%s/releases?per_page=100&page=%d", w.api, repo, page)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -150,23 +159,95 @@ func (w releaseWatch) readPage(ctx context.Context, repo string, page int) ([]st
 	if resp.StatusCode != http.StatusOK {
 		return nil, false, fmt.Errorf("list releases: GitHub returned HTTP %d", resp.StatusCode)
 	}
-	var releases []struct {
-		ID    int64 `json:"id"`
-		Draft bool  `json:"draft"`
-	}
+	var releases []watchedRelease
 	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
 		return nil, false, fmt.Errorf("decode releases: %w", err)
 	}
-	ids := make([]string, 0, len(releases))
+	published := releases[:0]
 	for _, release := range releases {
 		if release.ID <= 0 {
 			return nil, false, errors.New("GitHub release is missing a valid ID")
 		}
 		if !release.Draft {
-			ids = append(ids, strconv.FormatInt(release.ID, 10))
+			published = append(published, release)
 		}
 	}
 	// GitHub lists releases with numbered pages. Keep requests on the
 	// configured API origin and use the Link header to tell when to stop.
-	return ids, strings.Contains(resp.Header.Get("Link"), `rel="next"`), nil
+	return published, strings.Contains(resp.Header.Get("Link"), `rel="next"`), nil
+}
+
+type watchedRelease struct {
+	ID    int64  `json:"id"`
+	Draft bool   `json:"draft"`
+	Tag   string `json:"tag_name"`
+	Body  string `json:"body"`
+	URL   string `json:"html_url"`
+}
+
+func (w *releaseWatch) configureAnnouncements(session *discordgo.Session) {
+	w.discord = session
+	w.channel = strings.TrimSpace(os.Getenv("DISCORD_RELEASE_WATCH_CHANNEL_ID"))
+}
+
+func (w releaseWatch) announce(ctx context.Context, repo string, releases []watchedRelease) (int64, error) {
+	key := releaseSeenKey + repo
+	var posted int64
+	var failures []error
+	for _, release := range releases {
+		id := strconv.FormatInt(release.ID, 10)
+		// Claim the release before sending so concurrent polls cannot both post it.
+		added, err := w.redis.SAdd(ctx, key, id).Result()
+		if err != nil {
+			return posted, errors.Join(append(failures, fmt.Errorf("record seen release %s: %w", id, err))...)
+		}
+		if added == 0 {
+			continue
+		}
+		err = w.postRelease(ctx, repo, release)
+		if err == nil {
+			posted++
+			continue
+		}
+		failures = append(failures, fmt.Errorf("post release %s: %w", id, err))
+		// Retry a rejected request on the next poll. Keep the claim after
+		// uncertain delivery to avoid a second announcement.
+		var rejected *discordgo.RESTError
+		var rateLimited *discordgo.RateLimitError
+		if errors.As(err, &rateLimited) || (errors.As(err, &rejected) && rejected.Response.StatusCode >= 400 &&
+			rejected.Response.StatusCode < 500 && rejected.Response.StatusCode != http.StatusRequestTimeout) {
+			if err := w.redis.SRem(ctx, key, id).Err(); err != nil {
+				failures = append(failures, fmt.Errorf("release announcement claim %s: %w", id, err))
+			}
+		}
+	}
+	return posted, errors.Join(failures...)
+}
+
+func (w releaseWatch) postRelease(ctx context.Context, repo string, release watchedRelease) error {
+	highlights := strings.Join(strings.Fields(release.Body), " ")
+	if highlights == "" {
+		highlights = "No release notes provided."
+	}
+	message := &discordgo.MessageSend{
+		Content: fmt.Sprintf("**%s %s**\n%s\n<%s>", repo, shortReleaseText(release.Tag, 160),
+			shortReleaseText(highlights, 350), release.URL),
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, err := w.discord.ChannelMessageSendComplex(w.channel, message, discordgo.WithContext(ctx),
+		discordgo.WithRestRetries(0), discordgo.WithRetryOnRatelimit(false))
+	return err
+}
+
+func shortReleaseText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	end := limit - 3
+	for !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + "..."
 }

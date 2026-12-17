@@ -261,9 +261,21 @@ GitHub's anonymous public API.
 The watcher needs `DRAGONFLY_ADDR`. On its first poll, it records existing
 published releases, including prereleases. It keeps each release ID in the
 Redis-compatible store without expiration, so a bot restart using the same
-store remembers them. The watcher logs how many releases it sees for the first
-time and posts nothing to Discord. The setting defaults to off, which makes no
-release API requests.
+store remembers them.
+
+To announce releases, set `DISCORD_RELEASE_WATCH_CHANNEL_ID` to the ID of
+the server text channel the admins choose, give the bot View Channel and
+Send Messages there, and restart the bot. Each previously unseen release
+gets a short post with the version, an excerpt of the release notes and the
+GitHub link. Discord mentions are disabled for these posts. With an empty
+store, existing releases are also new to the watcher. With no channel ID it
+only tracks releases. The watcher defaults to off, which makes no release
+API requests or announcements.
+
+Discord rejections such as missing permissions are retried on a later poll.
+The watcher records the release ID before sending to prevent duplicate
+announcements. If the bot stops during sending or Discord's response is lost,
+the release can be missed because the watcher keeps the ID.
 
 A project GitHub cannot find, or an answer such as the anonymous rate limit,
 is logged and records nothing for that project; the other projects are still

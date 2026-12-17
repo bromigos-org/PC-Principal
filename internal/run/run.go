@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -101,6 +102,10 @@ func Init() {
 		log.Printf("Error opening connection: %v\n", err)
 		return
 	}
+	releaseCtx, stopReleaseWatch := context.WithCancel(context.Background())
+	defer stopReleaseWatch()
+	go loadReleaseWatch(store.Client(), &http.Client{Timeout: 10 * time.Second}, releaseAPI).run(releaseCtx)
+
 	logPreflightWarnings(preflight.NewProbe(preflight.NewDiscordGoClient(dg), preflight.Config{Intents: dg.Identify.Intents}).Run(context.Background()))
 	runHistoryBackfill(dg, memoryClient)
 
@@ -108,6 +113,7 @@ func Init() {
 	sc := make(chan os.Signal, 1)
 	signal.Notify(sc, syscall.SIGINT, syscall.SIGTERM, os.Interrupt)
 	<-sc
+	stopReleaseWatch()
 
 	closeSession(dg, sessionCloseTimeout) // Cleanly close down the Discord session.
 }

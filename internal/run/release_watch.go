@@ -36,8 +36,15 @@ func loadReleaseWatch(client *redis.Client, httpClient *http.Client, api string)
 	watch := releaseWatch{
 		enabled: strings.EqualFold(strings.TrimSpace(os.Getenv("DISCORD_RELEASE_WATCH_ENABLED")), "true"),
 		redis:   client,
-		http:    httpClient,
 		api:     api,
+	}
+	if httpClient != nil {
+		// GitHub answers a renamed or transferred repository with a 301 to its
+		// new address, which may be outside bromigos-org. Never follow it: the
+		// read fails and records nothing under the old name.
+		noRedirects := *httpClient
+		noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		watch.http = &noRedirects
 	}
 	if !watch.enabled {
 		return watch
@@ -101,24 +108,30 @@ func (w releaseWatch) poll(ctx context.Context) (int64, error) {
 }
 
 func (w releaseWatch) pollRepo(ctx context.Context, repo string) (int64, error) {
-	var total int64
+	// Read every page before recording anything, so a failed later page
+	// leaves the project's seen set as it was.
+	var ids []any
 	for page := 1; ; page++ {
-		ids, more, err := w.readPage(ctx, repo, page)
+		pageIDs, more, err := w.readPage(ctx, repo, page)
 		if err != nil {
-			return total, err
+			return 0, err
 		}
-		if len(ids) > 0 {
-			// SADD records an ID and reports its first observation atomically.
-			added, err := w.redis.SAdd(ctx, releaseSeenKey+repo, ids).Result()
-			if err != nil {
-				return total, fmt.Errorf("record seen releases: %w", err)
-			}
-			total += added
+		for _, id := range pageIDs {
+			ids = append(ids, id)
 		}
 		if !more {
-			return total, nil
+			break
 		}
 	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	// SADD records the IDs and reports how many it had not seen, atomically.
+	added, err := w.redis.SAdd(ctx, releaseSeenKey+repo, ids...).Result()
+	if err != nil {
+		return 0, fmt.Errorf("record seen releases: %w", err)
+	}
+	return added, nil
 }
 
 func (w releaseWatch) readPage(ctx context.Context, repo string, page int) ([]string, bool, error) {

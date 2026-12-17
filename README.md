@@ -267,7 +267,11 @@ release API requests.
 
 A project GitHub cannot find, or an answer such as the anonymous rate limit,
 is logged and records nothing for that project; the other projects are still
-read, and the next poll picks up where it left off.
+read, and the next poll picks up where it left off. The watcher reads every
+page of a project before recording any of it, so a page that fails records
+nothing for that project. It does not follow GitHub's redirect for a renamed or
+transferred repository; that read fails until the name in
+`DISCORD_RELEASE_WATCH_REPOS` is updated.
 
 ### How events reach ECHOMANCER
 

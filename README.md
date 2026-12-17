@@ -250,6 +250,29 @@ work. Each is read only when its new `ECHOMANCER` name is unset or empty.
 | `DISCORD_HISTORY_BACKFILL_BACKOFF` | `1s` |
 | `DISCORD_HISTORY_BACKFILL_MAX_ATTEMPTS` | `3` |
 
+### Discord release watcher
+
+Set `DISCORD_RELEASE_WATCH_ENABLED=true` to check public GitHub releases at
+startup and every 15 minutes. The default projects are `bromigos` and
+`echomancer`. Set `DISCORD_RELEASE_WATCH_REPOS` to a comma-separated list of
+repository names under `bromigos-org` to watch a different set. Requests use
+GitHub's anonymous public API.
+
+The watcher needs `DRAGONFLY_ADDR`. On its first poll, it records existing
+published releases, including prereleases. It keeps each release ID in the
+Redis-compatible store without expiration, so a bot restart using the same
+store remembers them. The watcher logs how many releases it sees for the first
+time and posts nothing to Discord. The setting defaults to off, which makes no
+release API requests.
+
+A project GitHub cannot find, or an answer such as the anonymous rate limit,
+is logged and records nothing for that project; the other projects are still
+read, and the next poll picks up where it left off. The watcher reads every
+page of a project before recording any of it, so a page that fails records
+nothing for that project. It does not follow GitHub's redirect for a renamed or
+transferred repository; that read fails until the name in
+`DISCORD_RELEASE_WATCH_REPOS` is updated.
+
 ### How events reach ECHOMANCER
 
 Events go to `POST /v1/events/batch`, at most 100 per request. ECHOMANCER handles

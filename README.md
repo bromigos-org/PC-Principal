@@ -265,6 +265,10 @@ store remembers them. The watcher logs how many releases it sees for the first
 time and posts nothing to Discord. The setting defaults to off, which makes no
 release API requests.
 
+A project GitHub cannot find, or an answer such as the anonymous rate limit,
+is logged and records nothing for that project; the other projects are still
+read, and the next poll picks up where it left off.
+
 ### How events reach ECHOMANCER
 
 Events go to `POST /v1/events/batch`, at most 100 per request. ECHOMANCER handles

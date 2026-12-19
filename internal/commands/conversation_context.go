@@ -32,7 +32,11 @@ func fetchContextData(s *discordgo.Session, m *discordgo.MessageCreate, userMess
 			}
 		}
 	}
-	if messages, err := s.ChannelMessages(m.ChannelID, recentMessageLimit, m.ID, "", ""); err == nil {
+	if ch, err := s.Channel(m.ChannelID); err == nil && ch.IsThread() && m.Author != nil {
+		if messages, err := guardedThreadHistory(s, s.ChannelMessages, m.ChannelID, m.Author.ID, m.ID, recentMessageLimit); err == nil {
+			data.recentMessages = messages
+		}
+	} else if messages, err := s.ChannelMessages(m.ChannelID, recentMessageLimit, m.ID, "", ""); err == nil {
 		data.recentMessages = messages
 	}
 	return data

@@ -512,11 +512,11 @@ advertised on 2026-12-15. `docs/reviews/2026-12-09-readme.md` reviewed this
 README at commit `f4bc0d9`, so its README line numbers and quotes are those
 of that commit, before this section existed. What the check does today is
 pinned by the tests PC-Principal#67 added, which `go test ./...` runs:
-`internal/commands/thread_history_guard_test.go` (the permission rules, run
-against a fake Discord that refuses what Discord refuses) and
-`internal/commands/thread_history_access_test.go` (history is read only
-after every check passes, and not at all when Discord denies the bot or the
-member is not in the private thread).
+[the permission rule tests](internal/commands/thread_history_guard_test.go)
+(run against a fake Discord that refuses what Discord refuses) and
+[the history access tests](internal/commands/thread_history_access_test.go)
+(history is read only after every check passes, and not at all when Discord
+denies the bot or the member is not in the private thread).
 
 ## Test
 

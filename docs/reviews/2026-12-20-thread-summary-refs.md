@@ -5,7 +5,7 @@ thread-summary command's source"). #81 points out that the refs the earlier
 run had locally both pointed to `f4bc0d9`, which does not rule out a
 fetchable ref on the remote. `docs/reviews/2026-12-15-thread-summary-refs.md`
 checked the remote on 2026-12-15. This record checks every ref the
-configured remote advertises today, including the refs added since then.
+configured remote advertised on 2026-12-20, including the refs added since then.
 
 - Remote: `origin`, `https://github.com/bromigos-org/PC-Principal.git`
   (the only remote configured).
@@ -57,14 +57,89 @@ nothing).
 them were fetched and searched the same way:
 
 - `refs/ghost/bromigos/PC-Principal/issue-65/1` at `bbb7109`: none.
-- 57 pull-request heads, `refs/pull/<n>/head` for n = 1 to 46, 52, 53, 54,
-  61, 64, 67, 69, 71, 76, 77 and 79: none.
-  - New since 2026-12-15: `refs/pull/69/head` at `c62b826`,
-    `refs/pull/71/head` at `5193c1e`, `refs/pull/76/head` at `a943d4f`,
-    `refs/pull/77/head` at `7bd71d4` and `refs/pull/79/head` at `aaf2ea4`.
-  - #38 to #79 have the current layout (`internal/commands/registry.go`).
-  - #1 to #37 are the older bot. Its commands are a `switch` over `help`,
-    `ping`, `mpost` and `mdelete`.
+The 57 pull-request heads from the 2026-12-20 inventory are listed below.
+Their commit IDs were checked against the 2026-12-21 advertisement. Heads
+#69, #71, #76, #77 and #79 were new since 2026-12-15.
+
+| Ref | Commit | Thread-summary command |
+|---|---|---|
+| `refs/pull/1/head` | `739246c` | none |
+| `refs/pull/2/head` | `0676431` | none |
+| `refs/pull/3/head` | `e7eaff9` | none |
+| `refs/pull/4/head` | `c9f20be` | none |
+| `refs/pull/5/head` | `475686f` | none |
+| `refs/pull/6/head` | `c560d81` | none |
+| `refs/pull/7/head` | `c43cc8f` | none |
+| `refs/pull/8/head` | `4171f7f` | none |
+| `refs/pull/9/head` | `ec86a1b` | none |
+| `refs/pull/10/head` | `1132d9a` | none |
+| `refs/pull/11/head` | `f1679a0` | none |
+| `refs/pull/12/head` | `990ddae` | none |
+| `refs/pull/13/head` | `c44bc8f` | none |
+| `refs/pull/14/head` | `7c720b8` | none |
+| `refs/pull/15/head` | `0a713ec` | none |
+| `refs/pull/16/head` | `95ee453` | none |
+| `refs/pull/17/head` | `b030e00` | none |
+| `refs/pull/18/head` | `2caa73e` | none |
+| `refs/pull/19/head` | `60a1e4c` | none |
+| `refs/pull/20/head` | `00aa1e4` | none |
+| `refs/pull/21/head` | `0d0c741` | none |
+| `refs/pull/22/head` | `25b916c` | none |
+| `refs/pull/23/head` | `54ac3da` | none |
+| `refs/pull/24/head` | `419f5be` | none |
+| `refs/pull/25/head` | `44998ac` | none |
+| `refs/pull/26/head` | `2de6afe` | none |
+| `refs/pull/27/head` | `1afc2d2` | none |
+| `refs/pull/28/head` | `579405f` | none |
+| `refs/pull/29/head` | `6afc8cf` | none |
+| `refs/pull/30/head` | `9425626` | none |
+| `refs/pull/31/head` | `f2d766c` | none |
+| `refs/pull/32/head` | `082a99f` | none |
+| `refs/pull/33/head` | `a0e8d2e` | none |
+| `refs/pull/34/head` | `1b7a06f` | none |
+| `refs/pull/35/head` | `76042aa` | none |
+| `refs/pull/36/head` | `39131df` | none |
+| `refs/pull/37/head` | `7746024` | none |
+| `refs/pull/38/head` | `d9c71ba` | none |
+| `refs/pull/39/head` | `d193791` | none |
+| `refs/pull/40/head` | `798c667` | none |
+| `refs/pull/41/head` | `236562d` | none |
+| `refs/pull/42/head` | `f208d01` | none |
+| `refs/pull/43/head` | `ed09d5d` | none |
+| `refs/pull/44/head` | `f39e427` | none |
+| `refs/pull/45/head` | `43b371c` | none |
+| `refs/pull/46/head` | `4ac98bd` | none |
+| `refs/pull/52/head` | `52e5697` | none |
+| `refs/pull/53/head` | `658f011` | none |
+| `refs/pull/54/head` | `0bd924e` | none |
+| `refs/pull/61/head` | `e3bfc4e` | none |
+| `refs/pull/64/head` | `f70e3bf` | none |
+| `refs/pull/67/head` | `f9cb26f` | none |
+| `refs/pull/69/head` | `c62b826` | none |
+| `refs/pull/71/head` | `5193c1e` | none |
+| `refs/pull/76/head` | `a943d4f` | none |
+| `refs/pull/77/head` | `7bd71d4` | none |
+| `refs/pull/79/head` | `aaf2ea4` | none |
+
+Heads #38 onward use `internal/commands/registry.go`. In heads #1 through
+#37, the older bot dispatches via a switch. Across those switches, the
+command names are `help`, `ping`, `mpost` and `mdelete`.
+
+## Advertisement rechecked on 2026-12-21
+
+`git ls-remote --symref origin` showed 68 refs plus `HEAD`, which still
+points to `refs/heads/main`. No tags appeared. All entries above were
+advertised again, with these changes:
+
+| Ref | Commit | Thread-summary command |
+|---|---|---|
+| `refs/heads/main` (moved) | `83848cf` | none |
+| `refs/pull/82/head` (added) | `cd10aae` | none |
+| `refs/pull/85/head` (added) | `62fa13c` | none |
+
+All 68 fetched commit IDs matched the advertisement. Repeating the source
+search below found the same command registrations and no thread-summary
+source. The three changed or added tips use the current command registry.
 
 ## How it was checked
 
@@ -107,9 +182,7 @@ thread-summary command is on `main`:
 On every ref checked, only tests call `guardedThreadHistory`; outside them
 it only appears where it is defined. No command calls it yet.
 
-## What this leaves open
+## Source recovery
 
-The thread-summary command #55 describes is not on this remote, on
-2026-12-20 as on 2026-12-15. It may live in another repository or a fork,
-or it may never have been pushed. Only the person who filed #55 can say
-where it is.
+VECTOR's 2026-12-20 decision narrowed #81 to this ref inventory and verdict.
+Recovery of the reviewed source is separate work.

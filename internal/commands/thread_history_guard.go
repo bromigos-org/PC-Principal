@@ -12,6 +12,12 @@ import (
 // overwrites of their own: Discord takes them from the parent channel.
 const threadHistoryReadPermissions = discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory
 
+// privilegedThreadHistoryPermissions contains the bits the guard needs for
+// reading history, bypassing private-thread membership and exempting guild
+// owners and role administrators from timeout restrictions.
+const privilegedThreadHistoryPermissions = threadHistoryReadPermissions |
+	discordgo.PermissionManageThreads | discordgo.PermissionAdministrator
+
 // threadAccessReader is the set of live Discord reads the guard makes before
 // it lets history be fetched. *discordgo.Session satisfies it; each method is
 // a REST request, never a read of the gateway's cached state, so the decision
@@ -94,13 +100,13 @@ func readThreadHistoryAccess(discord threadAccessReader, threadID, requesterID s
 
 // channelPermissions computes a member's permissions in a channel the way
 // Discord documents it (https://discord.com/developers/docs/topics/permissions,
-// "Permission Overwrites"): the guild owner has all; @everyone's role, then the
-// member's roles; Administrator grants all; then the channel's @everyone
-// overwrite, the member's role overwrites together, and the member's own
-// overwrite, each removing its denies before adding its allows.
+// "Permission Overwrites"). Guild ownership and Administrator from guild roles
+// grant the bits needed by the guard before channel overwrites apply. For other
+// members, the channel's @everyone overwrite, combined role overwrites and
+// member overwrite apply in that order.
 func channelPermissions(guild *discordgo.Guild, channel *discordgo.Channel, userID string, roleIDs []string) int64 {
 	if userID == guild.OwnerID {
-		return discordgo.PermissionAll
+		return privilegedThreadHistoryPermissions
 	}
 	held := make(map[string]bool, len(roleIDs))
 	for _, id := range roleIDs {
@@ -113,7 +119,7 @@ func channelPermissions(guild *discordgo.Guild, channel *discordgo.Channel, user
 		}
 	}
 	if permissions&discordgo.PermissionAdministrator != 0 {
-		return discordgo.PermissionAll
+		return privilegedThreadHistoryPermissions
 	}
 	for _, overwrite := range channel.PermissionOverwrites {
 		if overwrite.Type == discordgo.PermissionOverwriteTypeRole && overwrite.ID == guild.ID {

@@ -478,11 +478,16 @@ asking member, and lets the history be read only when all of these hold:
   Discord counts them. The server owner and administrators always have
   both.
 - In a private thread, the member has been added to the thread, unless
-  they have Manage Threads.
+  they have Manage Threads. The server owner and administrators
+  can read a private thread without being added to it: Discord gives them
+  Manage Threads along with every other permission. Administrator counts
+  only when one of the member's server roles grants it: a channel
+  overwrite that allows Administrator does not make a member an
+  administrator.
 - A member who is timed out keeps only View Channel and Read Message
   History, as Discord allows. So a timed-out moderator cannot use Manage
   Threads to read a private thread they were not added to. The server
-  owner and administrators are exempt.
+  owner and administrators are exempt, and can still read it.
 
 If any of these fails, the check refuses, and
 the bot reads nothing from the thread. The same happens when one of the
@@ -517,7 +522,11 @@ pinned by the tests PC-Principal#67 added, which `go test ./...` runs:
 (run against a fake Discord that refuses what Discord refuses) and
 [the history access tests](internal/commands/thread_history_access_test.go)
 (history is read only after every check passes, and not at all when Discord
-denies the bot or the member is not in the private thread).
+denies the bot or the member is not in the private thread). PC-Principal#87
+added [the owner and administrator tests](internal/commands/thread_history_guard_admin_test.go):
+the server owner and an administrator read a private thread they were not
+added to, a timed-out administrator too, and a member given Administrator
+only by a channel overwrite is still asked for membership.
 
 ## Test
 
@@ -757,31 +766,41 @@ meant is for whoever runs the bot to decide; this section only records it.
 
 | Line | Text on it | What it shows |
 |---|---|---|
-| `README.md:425` | `Not in use yet.` | The guide opens by saying no member can trigger it today. |
-| `README.md:426` | `no command calls it yet` | No command calls the check. |
-| `README.md:435` | `check asks Discord at that moment` | When called, the check reads Discord live. |
-| `README.md:439` | `The bot can see the thread and its parent channel.` | The bot's own access is checked. |
-| `README.md:440` | `View Channel and Read Message History` | The member's two permissions. |
-| `README.md:445` | `In a private thread, the member has been added` | Private threads need membership. |
-| `README.md:447` | `A member who is timed out keeps only View Channel` | Timed-out members keep only those two. |
-| `README.md:453` | `the bot reads nothing from the thread` | A refusal reads nothing. |
+| `README.md:460` | `Not in use yet.` | The guide opens by saying no member can trigger it today. |
+| `README.md:461` | `no command calls it yet` | No command calls the check. |
+| `README.md:470` | `check asks Discord at that moment` | When called, the check reads Discord live. |
+| `README.md:474` | `The bot can see the thread and its parent channel.` | The bot's own access is checked. |
+| `README.md:475` | `View Channel and Read Message History` | The member's two permissions. |
+| `README.md:480` | `In a private thread, the member has been added` | Private threads need membership. |
+| `README.md:482` | `can read a private thread without being added to it` | The owner and administrators skip membership. |
+| `README.md:485` | `overwrite that allows Administrator does not make a member an` | Administrator counts only from server roles. |
+| `README.md:487` | `A member who is timed out keeps only View Channel` | Timed-out members keep only those two. |
+| `README.md:490` | `owner and administrators are exempt, and can still read it.` | The timeout limit spares the owner and administrators. |
+| `README.md:493` | `the bot reads nothing from the thread` | A refusal reads nothing. |
 | `internal/commands/thread_history_guard.go:13` | `discordgo.PermissionViewChannel` | View Channel and Read Message History are needed. |
-| `internal/commands/thread_history_guard.go:20` | `Channel(channelID string` | The reads are Discord REST requests, not cache. |
-| `internal/commands/thread_history_guard.go:53` | `thread, err := discord.Channel(threadID)` | The bot must be able to read the thread. |
-| `internal/commands/thread_history_guard.go:60` | `parent, err := discord.Channel(thread.ParentID)` | And its parent channel. |
-| `internal/commands/thread_history_guard.go:68` | `member, err := discord.GuildMember(guild.ID, requesterID)` | The asking member is read now. |
-| `internal/commands/thread_history_guard.go:72` | `channelPermissions(guild, parent, requesterID, member.Roles)` | Permissions come from the parent channel. |
-| `internal/commands/thread_history_guard.go:76` | `member.CommunicationDisabledUntil` | A timed-out member's permissions are narrowed. |
-| `internal/commands/thread_history_guard.go:77` | `permissions &= threadHistoryReadPermissions` | Only the two read permissions stay. |
-| `internal/commands/thread_history_guard.go:84` | `permissions&discordgo.PermissionManageThreads == 0` | Manage Threads skips the private-thread membership check. |
-| `internal/commands/thread_history_guard.go:86` | `discord.ThreadMember(thread.ID, requesterID, false)` | Otherwise the member must be in the private thread. |
-| `internal/commands/thread_history_guard.go:103` | `return discordgo.PermissionAll` | The server owner has every permission. |
-| `internal/commands/thread_history_guard.go:116` | `return discordgo.PermissionAll` | So do administrators. |
+| `internal/commands/thread_history_guard.go:19` | `discordgo.PermissionManageThreads` | The owner's and administrators' set holds Manage Threads, |
+| `internal/commands/thread_history_guard.go:19` | `discordgo.PermissionAdministrator` | and Administrator. |
+| `internal/commands/thread_history_guard.go:26` | `Channel(channelID string` | The reads are Discord REST requests, not cache. |
+| `internal/commands/thread_history_guard.go:59` | `thread, err := discord.Channel(threadID)` | The bot must be able to read the thread. |
+| `internal/commands/thread_history_guard.go:66` | `parent, err := discord.Channel(thread.ParentID)` | And its parent channel. |
+| `internal/commands/thread_history_guard.go:74` | `member, err := discord.GuildMember(guild.ID, requesterID)` | The asking member is read now. |
+| `internal/commands/thread_history_guard.go:78` | `channelPermissions(guild, parent, requesterID, member.Roles)` | Permissions come from the parent channel. |
+| `internal/commands/thread_history_guard.go:82` | `member.CommunicationDisabledUntil` | A timed-out member's permissions are narrowed. |
+| `internal/commands/thread_history_guard.go:82` | `permissions&discordgo.PermissionAdministrator == 0` | Unless they hold Administrator, as the owner and administrators do. |
+| `internal/commands/thread_history_guard.go:83` | `permissions &= threadHistoryReadPermissions` | Only the two read permissions stay. |
+| `internal/commands/thread_history_guard.go:90` | `permissions&discordgo.PermissionManageThreads == 0` | Manage Threads skips the private-thread membership check. |
+| `internal/commands/thread_history_guard.go:92` | `discord.ThreadMember(thread.ID, requesterID, false)` | Otherwise the member must be in the private thread. |
+| `internal/commands/thread_history_guard.go:109` | `return privilegedThreadHistoryPermissions` | The server owner gets that set. |
+| `internal/commands/thread_history_guard.go:122` | `return privilegedThreadHistoryPermissions` | So does a member whose server roles grant Administrator. |
 | `internal/commands/thread_history_access.go:20` | `if err != nil {` | Any failed read, a timed-out one too, stops the check. |
 | `internal/commands/thread_history_access.go:23` | `if !access.canRead {` | Missing permissions refuse. |
 | `internal/commands/thread_history_access.go:31` | `return fetch()` | History is read only after every check passes. |
-| `internal/commands/thread_history_guard.go:42` | `It is not wired into a command yet` | The code says no command uses it. |
-| `internal/run/run.go:68` | `discordgo.New("Bot " + token)` | The bot makes its session with the library's defaults: its HTTP time limit and retries. |
+| `internal/commands/thread_history_guard.go:48` | `It is not wired into a command yet` | The code says no command uses it. |
+| `internal/commands/thread_history_guard_admin_test.go:38` | `lets_an_uninvited_administrator_read_a_private_thread` | A test pins administrator access. |
+| `internal/commands/thread_history_guard_admin_test.go:55` | `lets_the_uninvited_owner_read_a_private_thread` | A test pins the owner's access. |
+| `internal/commands/thread_history_guard_admin_test.go:98` | `ignores_administrator_granted_by_a_channel_overwrite` | A test pins that an overwrite makes no administrator. |
+| `internal/commands/thread_history_guard_admin_test.go:130` | `lets_a_timed_out_uninvited_administrator_read_a_private_thread` | A test pins the timeout exemption. |
+| `internal/run/run.go:69` | `discordgo.New("Bot " + token)` | The bot makes its session with the library's defaults: its HTTP time limit and retries. |
 | `go.mod:12` | `github.com/bwmarrin/discordgo v0.29.1-0.20260214123928-f43dd94faaac` | The pinned library version whose defaults the guide quotes. |
 | `internal/commands/conversation_context.go:35` | `s.ChannelMessages(m.ChannelID, recentMessageLimit, m.ID, "", "")` | Mentions and threads read recent messages without the check. |
 

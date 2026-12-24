@@ -130,7 +130,7 @@ func (c *HTTPClient) AddMessage(ctx context.Context, message Message) error {
 	if err != nil {
 		return fmt.Errorf("encode message request: %w", err)
 	}
-	responseBytes, err := c.post(ctx, "/v1/messages", requestBytes, c.requestTimeout)
+	responseBytes, err := c.post(ctx, c.token, "/v1/messages", requestBytes, c.requestTimeout)
 	if err != nil {
 		return fmt.Errorf("write memory message: %w", err)
 	}
@@ -216,14 +216,14 @@ func (c *HTTPClient) eventBatchTimeout(events int) time.Duration {
 	return min(timeout, max(maxEventBatchTimeout, c.requestTimeout))
 }
 
-func (c *HTTPClient) post(ctx context.Context, path string, body []byte, timeout time.Duration) ([]byte, error) {
+func (c *HTTPClient) post(ctx context.Context, token string, path string, body []byte, timeout time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
@@ -246,11 +246,21 @@ func (c *HTTPClient) postJSON(ctx context.Context, path string, request any, res
 }
 
 func (c *HTTPClient) postJSONWithin(ctx context.Context, timeout time.Duration, path string, request any, response any) error {
+	return c.postJSONAs(ctx, c.token, timeout, path, request, response)
+}
+
+// postJSONWithToken posts with a token other than the service token: the
+// admin operator token for the routes only it may call.
+func (c *HTTPClient) postJSONWithToken(ctx context.Context, token string, path string, request any, response any) error {
+	return c.postJSONAs(ctx, token, c.requestTimeout, path, request, response)
+}
+
+func (c *HTTPClient) postJSONAs(ctx context.Context, token string, timeout time.Duration, path string, request any, response any) error {
 	requestBytes, err := json.Marshal(request)
 	if err != nil {
 		return fmt.Errorf("encode request: %w", err)
 	}
-	responseBytes, err := c.post(ctx, path, requestBytes, timeout)
+	responseBytes, err := c.post(ctx, token, path, requestBytes, timeout)
 	if err != nil {
 		return err
 	}

@@ -394,7 +394,7 @@ func TestEchomancerStandIn_refuses_what_the_service_refuses(t *testing.T) {
 		{"list with an unknown field", "/v1/memories/list", standIn.serviceToken, `{"scope":` + scope + `,"user":"user-2"}`, http.StatusUnprocessableEntity},
 		{"list with a page too large", "/v1/memories/list", standIn.serviceToken, `{"scope":` + scope + `,"page_size":201}`, http.StatusUnprocessableEntity},
 		{"list with no user id", "/v1/memories/list", standIn.serviceToken, `{"scope":{"tenant_id":"bromigos","space_id":"guild-1","agent_id":"a","session_id":"s","visibility":"guild"}}`, http.StatusUnprocessableEntity},
-		{"an unserved route", "/v1/memories/delete_all", standIn.adminToken, `{}`, http.StatusNotFound},
+		{"an unserved route", "/v1/forget_everything", standIn.adminToken, `{}`, http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		if got := post(tc.path, tc.bearer, tc.body); got != tc.want {

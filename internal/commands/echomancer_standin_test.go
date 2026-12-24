@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -15,12 +16,16 @@ import (
 // 2026-12-24):
 //
 //   - POST /v1/memories/list (src/echomancer/routes/memory_provider.py,
-//     list_memories): the service token only (auth.py require_token: any other
-//     bearer is 401 "invalid bearer token"); the body is MemoryListRequest
-//     (models.py): unknown fields refused (ContractModel extra="forbid"), a
-//     scope with all six of tenant_id, space_id, agent_id, session_id, user_id
-//     and visibility, page >= 1, 1 <= page_size <= 200, else 422; a tenant
-//     other than the deployment's is 403 (require_scope). It answers the
+//     list_memories, lines 159-173): the service token only (auth.py
+//     resolve_memory_caller: any other bearer is 401 "invalid bearer token");
+//     the body is MemoryListRequest (models.py:693-698): unknown fields refused
+//     (ContractModel extra="forbid", models.py:38-43), a scope (MemoryScope,
+//     models.py:107-115) whose tenant_id, space_id, agent_id, session_id and
+//     user_id are each a required string of at least one character and whose
+//     visibility is one of MemoryVisibility (models.py:46-53), page >= 1,
+//     1 <= page_size <= 200, else 422; a tenant other than the deployment's is
+//     403 (auth.py:113-118 require_scope compares scope.tenant_id with the
+//     authenticator's tenant_id, which is ECHOMANCER_TENANT_ID, auth.py:152). It answers the
 //     records whose metadata has the scope's tenant_id and user_id, and the
 //     scope's space_id or none (memory_provider.py memory_matches_scope,
 //     space_matches).
@@ -30,10 +35,16 @@ import (
 //     fields refused, tenant_id required, space_id and/or user_id required,
 //     dry_run defaults to true, request_id at most 128 chars, else 422; 403
 //     unless ECHOMANCER_SCOPE_PURGE_ENABLED (_require_scope_purge_enabled);
-//     403 for another tenant (require_tenant). It deletes every record whose
+//     403 for another tenant (auth.py:120-125 require_tenant compares the
+//     body's tenant_id with ECHOMANCER_TENANT_ID; the token does not carry a
+//     tenant). It deletes every record whose
 //     stored scope has that tenant and user (and space, when given)
 //     (scope_purge.py) and answers {dry_run, tenant_id, space_id, user_id,
 //     counts}.
+//
+// testdata/echomancer_recorded.json holds the real service's answers to 44
+// requests, recorded from that commit; TestEchomancerStandIn_answers_like_the_recorded_service
+// replays each one here and requires the same status.
 type echomancerStandIn struct {
 	serviceToken string
 	adminToken   string
@@ -101,8 +112,12 @@ func (e *echomancerStandIn) serve(w http.ResponseWriter, r *http.Request) {
 func detail(text string) map[string]any { return map[string]any{"detail": text} }
 
 func (e *echomancerStandIn) route(r *http.Request, bearer string, body map[string]any, decodeErr error) (int, any) {
-	switch r.URL.Path {
-	case "/v1/memories/list", "/v1/scope/purge":
+	switch {
+	case r.URL.Path == "/v1/memories/list", r.URL.Path == "/v1/scope/purge":
+	case strings.HasPrefix(r.URL.Path, "/v1/memories/") && !strings.Contains(strings.TrimPrefix(r.URL.Path, "/v1/memories/"), "/"):
+		// /v1/memories/{memory_id} is served for PATCH and DELETE only
+		// (memory_provider.py:230-250), so a POST there is 405.
+		return http.StatusMethodNotAllowed, detail("Method Not Allowed")
 	default:
 		return http.StatusNotFound, detail("Not Found")
 	}

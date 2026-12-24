@@ -1,0 +1,461 @@
+{
+  "recorded_from": "github.com/bromigos-org/echomancer at commit 0a7f801a815f608dc5794e63ee4f005a7c77464a",
+  "recorded_on": "2026-12-24",
+  "how": "The real FastAPI app (echomancer.main.create_app) with Settings(echomancer_tenant_id='bromigos', echomancer_scope_purge_enabled=<purge_enabled>) and the real Neo4jAgentMemoryBackend over the in-memory client of the service's own tests/test_scope_purge.py, driven by fastapi.testclient.TestClient; see echomancer_record.py next to this file. 'token' names which of the service's bearer tokens was sent (service = ECHOMANCER_TOKEN, admin = ECHOMANCER_ADMIN_OPERATOR_TOKEN, read_operator = ECHOMANCER_READ_OPERATOR_TOKEN, none = no Authorization header); no token value is recorded. 'detail' is the answer's detail, or the pydantic error types for a 422.",
+  "cases": [
+    {
+      "name": "list with no token",
+      "path": "/v1/memories/list",
+      "token": "none",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 401,
+      "detail": "invalid bearer token"
+    },
+    {
+      "name": "list with the admin token",
+      "path": "/v1/memories/list",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 401,
+      "detail": "invalid bearer token"
+    },
+    {
+      "name": "list with an unknown field",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}, \"user\": \"user-2\"}",
+      "status": 422,
+      "detail": [
+        "extra_forbidden"
+      ]
+    },
+    {
+      "name": "list with an unknown scope field",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\", \"everyone\": true}}",
+      "status": 422,
+      "detail": [
+        "extra_forbidden"
+      ]
+    },
+    {
+      "name": "list with a page too large",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}, \"page_size\": 201}",
+      "status": 422,
+      "detail": [
+        "less_than_equal"
+      ]
+    },
+    {
+      "name": "list with page size 0",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}, \"page_size\": 0}",
+      "status": 422,
+      "detail": [
+        "greater_than_equal"
+      ]
+    },
+    {
+      "name": "list with page 0",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}, \"page\": 0}",
+      "status": 422,
+      "detail": [
+        "greater_than_equal"
+      ]
+    },
+    {
+      "name": "list with no tenant_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "missing"
+      ]
+    },
+    {
+      "name": "list with an empty tenant_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "string_too_short"
+      ]
+    },
+    {
+      "name": "list with no space_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "missing"
+      ]
+    },
+    {
+      "name": "list with an empty space_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "string_too_short"
+      ]
+    },
+    {
+      "name": "list with no agent_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "missing"
+      ]
+    },
+    {
+      "name": "list with an empty agent_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "string_too_short"
+      ]
+    },
+    {
+      "name": "list with no session_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "missing"
+      ]
+    },
+    {
+      "name": "list with an empty session_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "string_too_short"
+      ]
+    },
+    {
+      "name": "list with no user_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "missing"
+      ]
+    },
+    {
+      "name": "list with an empty user_id",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"\", \"visibility\": \"guild\"}}",
+      "status": 422,
+      "detail": [
+        "string_too_short"
+      ]
+    },
+    {
+      "name": "list with no visibility",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\"}}",
+      "status": 422,
+      "detail": [
+        "missing"
+      ]
+    },
+    {
+      "name": "list with an empty visibility",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"\"}}",
+      "status": 422,
+      "detail": [
+        "enum"
+      ]
+    },
+    {
+      "name": "list with an unknown visibility",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"everyone\"}}",
+      "status": 422,
+      "detail": [
+        "enum"
+      ]
+    },
+    {
+      "name": "list of another tenant",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"another-tenant\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}}",
+      "status": 403,
+      "detail": "scope is not authorized for this token"
+    },
+    {
+      "name": "list with no scope",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{}",
+      "status": 422,
+      "detail": [
+        "missing"
+      ]
+    },
+    {
+      "name": "purge with no token",
+      "path": "/v1/scope/purge",
+      "token": "none",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\", \"dry_run\": false}",
+      "status": 401,
+      "detail": "invalid bearer token"
+    },
+    {
+      "name": "purge with the service token",
+      "path": "/v1/scope/purge",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\", \"dry_run\": false}",
+      "status": 403,
+      "detail": "operator token class is not authorized"
+    },
+    {
+      "name": "purge with the read operator token",
+      "path": "/v1/scope/purge",
+      "token": "read_operator",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\", \"dry_run\": false}",
+      "status": 403,
+      "detail": "operator token class is not authorized"
+    },
+    {
+      "name": "purge of the whole tenant",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"dry_run\": false}",
+      "status": 422,
+      "detail": [
+        "value_error"
+      ]
+    },
+    {
+      "name": "purge with an unknown field",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\", \"dry_run\": false, \"everything\": true}",
+      "status": 422,
+      "detail": [
+        "extra_forbidden"
+      ]
+    },
+    {
+      "name": "purge with an empty user id",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"\", \"dry_run\": false}",
+      "status": 422,
+      "detail": [
+        "string_too_short"
+      ]
+    },
+    {
+      "name": "purge with no tenant id",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"user_id\": \"user-1\", \"dry_run\": false}",
+      "status": 422,
+      "detail": [
+        "missing"
+      ]
+    },
+    {
+      "name": "purge with an empty tenant id",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"\", \"user_id\": \"user-1\", \"dry_run\": false}",
+      "status": 422,
+      "detail": [
+        "string_too_short"
+      ]
+    },
+    {
+      "name": "purge with a request id over 128 chars",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\", \"dry_run\": false, \"request_id\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+      "status": 422,
+      "detail": [
+        "string_too_long"
+      ]
+    },
+    {
+      "name": "purge of another tenant",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"another-tenant\", \"user_id\": \"user-1\", \"dry_run\": false}",
+      "status": 403,
+      "detail": "scope is not authorized for this token"
+    },
+    {
+      "name": "purge with purge switched off",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": false,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\", \"dry_run\": false}",
+      "status": 403,
+      "detail": "Scope purge is disabled by service policy."
+    },
+    {
+      "name": "purge of another tenant with purge switched off",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": false,
+      "body": "{\"tenant_id\": \"another-tenant\", \"user_id\": \"user-1\", \"dry_run\": false}",
+      "status": 403,
+      "detail": "Scope purge is disabled by service policy."
+    },
+    {
+      "name": "purge dry run of one user",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\", \"dry_run\": true}",
+      "status": 200,
+      "detail": null
+    },
+    {
+      "name": "purge with no dry_run",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\"}",
+      "status": 200,
+      "detail": null
+    },
+    {
+      "name": "an unserved route",
+      "path": "/v1/memories/delete_all",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{}",
+      "status": 405,
+      "detail": "Method Not Allowed"
+    },
+    {
+      "name": "list of the member's own scope",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}, \"page\": 1, \"page_size\": 25}",
+      "status": 200,
+      "detail": null
+    },
+    {
+      "name": "list with a page that is not a number",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "{\"scope\": {\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"agent_id\": \"pc-principal\", \"session_id\": \"guild:guild-1\", \"user_id\": \"user-1\", \"visibility\": \"guild\"}, \"page\": \"x\"}",
+      "status": 422,
+      "detail": [
+        "int_parsing"
+      ]
+    },
+    {
+      "name": "list with a body that is not JSON",
+      "path": "/v1/memories/list",
+      "token": "service",
+      "purge_enabled": true,
+      "body": "not json",
+      "status": 422,
+      "detail": [
+        "json_invalid"
+      ]
+    },
+    {
+      "name": "purge with a dry_run that is not a boolean",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"user_id\": \"user-1\", \"dry_run\": \"maybe\"}",
+      "status": 422,
+      "detail": [
+        "bool_parsing"
+      ]
+    },
+    {
+      "name": "purge with a body that is not JSON",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "not json",
+      "status": 422,
+      "detail": [
+        "json_invalid"
+      ]
+    },
+    {
+      "name": "purge narrowed by space only",
+      "path": "/v1/scope/purge",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{\"tenant_id\": \"bromigos\", \"space_id\": \"guild-1\", \"dry_run\": true}",
+      "status": 200,
+      "detail": null
+    },
+    {
+      "name": "a path the service does not serve at all",
+      "path": "/v1/forget_everything",
+      "token": "admin",
+      "purge_enabled": true,
+      "body": "{}",
+      "status": 404,
+      "detail": "Not Found"
+    }
+  ]
+}

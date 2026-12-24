@@ -14,7 +14,7 @@ func init() {
 func Help(s *discordgo.Session, m *discordgo.MessageCreate) {
 	var sb strings.Builder
 	sb.WriteString("**Available commands:**\n")
-	for _, cmd := range registry {
+	for _, cmd := range commandsOn() {
 		sb.WriteString(fmt.Sprintf("• `%s` — %s\n", cmd.Usage, cmd.Description))
 	}
 

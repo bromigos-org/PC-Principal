@@ -59,8 +59,9 @@ func dispatcher() *core.Dispatcher {
 // looks them up in, bound to one message. The handlers stay Discord's: each
 // one gets the session and the message, as before.
 func mentionCommands(s *discordgo.Session, m *discordgo.MessageCreate) []core.Command {
-	commands := make([]core.Command, 0, len(registry))
-	for _, cmd := range registry {
+	on := commandsOn()
+	commands := make([]core.Command, 0, len(on))
+	for _, cmd := range on {
 		commands = append(commands, core.Command{
 			Name: cmd.Name,
 			Run:  func(context.Context, core.Inbound, core.Responder) { cmd.Handler(s, m) },

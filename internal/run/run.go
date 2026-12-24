@@ -55,6 +55,7 @@ func Init() {
 	commands.ConfigureMemoryTenant(memoryConfig.TenantID)
 	memoryClient := memory.NewClient(memoryConfig, nil)
 	commands.ConfigureMemory(memoryClient)
+	commands.ConfigureMemberMemory(memberMemoryCommandsEnabled(), memory.NewUserRecords(memoryClient, memory.LoadAdminTokenFromEnv()))
 	configureLiveMessageIngestion(memoryClient, memoryConfig.TenantID)
 	configureLiveAttachmentCopy(context.Background())
 	configureAmbientReplies()

@@ -56,6 +56,8 @@ Every command starts with a mention of the bot.
 | `@PC-Principal ping` | Replies "Pong!". |
 | `@PC-Principal hey <message>` | Asks the bot something. Same as a plain mention. |
 | `@PC-Principal chat <topic>` | Starts a threaded conversation on a topic. |
+| `@PC-Principal memory` | DMs you what the bot remembers about you. Off unless `DISCORD_MEMORY_COMMANDS_ENABLED=true`. |
+| `@PC-Principal forget` | Erases what the bot remembers about you, after you confirm with `forget confirm`. Off unless `DISCORD_MEMORY_COMMANDS_ENABLED=true`. |
 | `@PC-Principal mpost #channel <message>` | Posts a message to a channel of the same server as the bot. Moderators only. |
 | `@PC-Principal mdelete <n>` | Deletes the last `n` messages in the channel, at most 100, and says how many it deleted. Moderators only. |
 
@@ -73,6 +75,32 @@ read). The server owner always qualifies. Everyone else gets a short
 refusal. Neither command works from a direct message or into another
 server. A post by `mpost` never pings @everyone, @here or roles, whoever
 wrote it; it pings only people it names.
+
+### What the bot remembers about you
+
+`memory` and `forget` let a member see and erase what ECHOMANCER keeps under
+their Discord user ID. Both are off unless `DISCORD_MEMORY_COMMANDS_ENABLED`
+is `true`; while off, they are not listed and a mention of them is a
+conversation. Both answer only by DM, and the DM pings no one. If the bot
+cannot DM you, it says so in the channel and nothing else. Like every
+command, they pass the `ALLOWED_ROLES` gate first.
+
+- **`memory`** lists up to 25 of your records, and how many there are, from
+  the place you asked in: the server, or your DMs with the bot when you ask
+  there. It calls `POST /v1/memories/list` with the service token, scoped to
+  your user ID, so it never shows anyone else's records.
+- **`forget`** first asks ECHOMANCER what would go (a dry run) and tells you,
+  in every server and in your DMs. **`forget confirm`** erases it. It calls
+  `POST /v1/scope/purge` with your own user ID only, never one named in the
+  message. This cannot be undone.
+
+Erasing needs two things besides the switch. The bot needs ECHOMANCER's admin
+operator token in `ECHOMANCER_ADMIN_OPERATOR_TOKEN`, and the ECHOMANCER
+service must have `ECHOMANCER_SCOPE_PURGE_ENABLED=true`. Without them,
+`forget` erases nothing and says it is not set up, or that the service
+refused. The admin operator token can do more than erase on ECHOMANCER (for
+example apply dedup), so set it only where the bot runs. `forget` does not
+touch the short chat history kept in Dragonfly.
 
 ## How it works
 
@@ -220,6 +248,7 @@ not in `.env`.
 | `ECHOMANCER_SERVICE_URL` | none | Base URL of the ECHOMANCER API. |
 | `ECHOMANCER_SERVICE_TOKEN` | none | Bearer token for ECHOMANCER. |
 | `ECHOMANCER_TENANT_ID` | `bromigos` | Tenant the bot reads and writes under. |
+| `ECHOMANCER_ADMIN_OPERATOR_TOKEN` | none | ECHOMANCER's admin operator token. Only `forget` uses it, to erase a member's records. |
 
 Memory stays off unless the enable flag is `true` and a service URL and
 token are set. Each of the three can come from its new `ECHOMANCER` name or
@@ -237,6 +266,7 @@ work. Each is read only when its new `ECHOMANCER` name is unset or empty.
 | `DISCORD_AMBIENT_REPLIES_ENABLED` | `false` | Lets the bot reply without a mention. Needs Dragonfly. |
 | `DISCORD_HISTORY_BACKFILL_ENABLED` | `false` | Imports channel history into ECHOMANCER on startup. Needs Dragonfly. |
 | `DISCORD_ATTACHMENT_COPY_ENABLED` | `false` | Copies attachment files to S3 storage, not just their metadata. |
+| `DISCORD_MEMORY_COMMANDS_ENABLED` | `false` | Turns on the `memory` and `forget` commands. See [What the bot remembers about you](#what-the-bot-remembers-about-you). |
 
 ### History backfill tuning
 
@@ -652,7 +682,7 @@ line has moved or changed.
 What the guide says (the command table, the `ALLOWED_ROLES` paragraph, the
 moderator paragraph and the `ALLOWED_ROLES` setting):
 
-Lines 59 to 75 of this README, in full (61 and 63 are blank lines):
+Lines 61 to 77 of this README, in full (63 and 65 are blank lines):
 
 ```text
 | `@PC-Principal mpost #channel <message>` | Posts a message to a channel of the same server as the bot. Moderators only. |
@@ -676,22 +706,22 @@ wrote it; it pings only people it names.
 
 | Line | Text on it | What it shows |
 |---|---|---|
-| `README.md:59` | `mpost #channel <message>` | The guide lists `mpost` as moderators only. |
-| `README.md:60` | `mdelete <n>` | The guide lists `mdelete` as moderators only. |
-| `README.md:62` | `A mention with no recognized command is treated as a conversation.` | Any other mention is a conversation. |
-| `README.md:64` | `is set, only members with one of those roles get a reply` | The guide's `ALLOWED_ROLES` gate. |
-| `README.md:65` | `from mentions and threads` | The gate covers mentions and threads. |
-| `README.md:65` | `If it is empty, everyone does.` | With no roles set, everyone gets a reply. |
-| `README.md:67` | `are for moderators, whatever` | Both commands are for moderators. |
-| `README.md:68` | `has Discord's Manage Messages permission in the` | A moderator has Manage Messages. |
-| `README.md:69` | `the channel it posts to; in a` | For `mpost`, in the channel it posts to. |
-| `README.md:70` | `thread, the channel the thread belongs to` | In a thread, in its parent channel. |
-| `README.md:71` | `permission, and none is needed besides it` | The guide says no role is needed besides it. |
-| `README.md:72` | `The server owner always qualifies` | The owner qualifies. |
-| `README.md:73` | `refusal. Neither command works from a direct message` | Others are refused; no direct messages. |
-| `README.md:74` | `never pings @everyone, @here or roles` | `mpost` never pings everyone or roles. |
-| `README.md:75` | `it pings only people it names` | It pings only the people it names. |
-| `README.md:213` | `Comma-separated role IDs allowed to talk to the bot` | The setting behind the gate. |
+| `README.md:61` | `mpost #channel <message>` | The guide lists `mpost` as moderators only. |
+| `README.md:62` | `mdelete <n>` | The guide lists `mdelete` as moderators only. |
+| `README.md:64` | `A mention with no recognized command is treated as a conversation.` | Any other mention is a conversation. |
+| `README.md:66` | `is set, only members with one of those roles get a reply` | The guide's `ALLOWED_ROLES` gate. |
+| `README.md:67` | `from mentions and threads` | The gate covers mentions and threads. |
+| `README.md:67` | `If it is empty, everyone does.` | With no roles set, everyone gets a reply. |
+| `README.md:69` | `are for moderators, whatever` | Both commands are for moderators. |
+| `README.md:70` | `has Discord's Manage Messages permission in the` | A moderator has Manage Messages. |
+| `README.md:71` | `the channel it posts to; in a` | For `mpost`, in the channel it posts to. |
+| `README.md:72` | `thread, the channel the thread belongs to` | In a thread, in its parent channel. |
+| `README.md:73` | `permission, and none is needed besides it` | The guide says no role is needed besides it. |
+| `README.md:74` | `The server owner always qualifies` | The owner qualifies. |
+| `README.md:75` | `refusal. Neither command works from a direct message` | Others are refused; no direct messages. |
+| `README.md:76` | `never pings @everyone, @here or roles` | `mpost` never pings everyone or roles. |
+| `README.md:77` | `it pings only people it names` | It pings only the people it names. |
+| `README.md:241` | `Comma-separated role IDs allowed to talk to the bot` | The setting behind the gate. |
 
 What the code does. `mpost` checks the channel it posts to and `mdelete`
 the channel it is written in, both with the same helper; the helper asks
@@ -718,8 +748,8 @@ command is looked up. When `ALLOWED_ROLES` is set, the bot drops, without
 a word, a mention from a member who holds none of the listed roles; one
 listed role is enough to pass it. So a member with Manage Messages, or
 the server owner, who holds none of those roles gets no `mpost`, no
-`mdelete` and no refusal. This contradicts the guide's line 71 and agrees
-with its lines 64 and 65. Thread messages pass the same gate. Which way is
+`mdelete` and no refusal. This contradicts the guide's line 73 and agrees
+with its lines 66 and 67. Thread messages pass the same gate. Which way is
 meant is for whoever runs the bot to decide; this section only records it.
 
 | Line | Text on it | What it shows |
@@ -733,13 +763,13 @@ meant is for whoever runs the bot to decide; this section only records it.
 
 | Line | Text on it | What it shows |
 |---|---|---|
-| `README.md:215` | `### Memory` | Where the memory settings start. |
-| `README.md:224` | `Memory stays off unless the enable flag is` | Memory needs the flag, a URL and a token. |
-| `README.md:225` | `Each of the three can come from its new` | Each may come from either name. |
-| `README.md:228` | `before the memory service was renamed` | The old names are listed. |
-| `README.md:229` | `GNOSIS_SERVICE_TOKEN` | The old enable, URL and token names. |
-| `README.md:230` | `DISCORD_HISTORY_BACKFILL_GNOSIS_BATCH_SIZE` | The old tenant and batch size names. |
-| `README.md:231` | `Each is read only when its new` | An old name is read only if the new one is unset or empty. |
+| `README.md:243` | `### Memory` | Where the memory settings start. |
+| `README.md:253` | `Memory stays off unless the enable flag is` | Memory needs the flag, a URL and a token. |
+| `README.md:254` | `Each of the three can come from its new` | Each may come from either name. |
+| `README.md:257` | `before the memory service was renamed` | The old names are listed. |
+| `README.md:258` | `GNOSIS_SERVICE_TOKEN` | The old enable, URL and token names. |
+| `README.md:259` | `DISCORD_HISTORY_BACKFILL_GNOSIS_BATCH_SIZE` | The old tenant and batch size names. |
+| `README.md:260` | `Each is read only when its new` | An old name is read only if the new one is unset or empty. |
 | `internal/memory/client.go:90` | `Getenv("ECHOMANCER_ENABLED", "GNOSIS_ENABLED")` | The enable flag and its old name. |
 | `internal/memory/client.go:91` | `Getenv("ECHOMANCER_SERVICE_URL", "GNOSIS_SERVICE_URL")` | The URL and its old name. |
 | `internal/memory/client.go:92` | `Getenv("ECHOMANCER_SERVICE_TOKEN", "GNOSIS_SERVICE_TOKEN")` | The token and its old name. |
@@ -756,8 +786,8 @@ meant is for whoever runs the bot to decide; this section only records it.
 
 | Line | Text on it | What it shows |
 |---|---|---|
-| `README.md:387` | `and every memory` | The guide says BRODEC ignores memory settings. |
-| `README.md:388` | `setting are ignored.` | And `ALLOWED_ROLES` and the Discord ones. |
+| `README.md:417` | `and every memory` | The guide says BRODEC ignores memory settings. |
+| `README.md:418` | `setting are ignored.` | And `ALLOWED_ROLES` and the Discord ones. |
 | `internal/run/run.go:42` | `case platform == platformBRODEC:` | The BRODEC branch. |
 | `internal/run/run.go:43` | `runBRODEC()` | It runs BRODEC and returns. |
 | `internal/run/run.go:53` | `memoryConfig := memory.LoadConfigFromEnv()` | Memory settings are read only after that branch. |
@@ -766,17 +796,17 @@ meant is for whoever runs the bot to decide; this section only records it.
 
 | Line | Text on it | What it shows |
 |---|---|---|
-| `README.md:460` | `Not in use yet.` | The guide opens by saying no member can trigger it today. |
-| `README.md:461` | `no command calls it yet` | No command calls the check. |
-| `README.md:470` | `check asks Discord at that moment` | When called, the check reads Discord live. |
-| `README.md:474` | `The bot can see the thread and its parent channel.` | The bot's own access is checked. |
-| `README.md:475` | `View Channel and Read Message History` | The member's two permissions. |
-| `README.md:480` | `In a private thread, the member has been added` | Private threads need membership. |
-| `README.md:482` | `can read a private thread without being added to it` | The owner and administrators skip membership. |
-| `README.md:485` | `overwrite that allows Administrator does not make a member an` | Administrator counts only from server roles. |
-| `README.md:487` | `A member who is timed out keeps only View Channel` | Timed-out members keep only those two. |
-| `README.md:490` | `owner and administrators are exempt, and can still read it.` | The timeout limit spares the owner and administrators. |
-| `README.md:493` | `the bot reads nothing from the thread` | A refusal reads nothing. |
+| `README.md:490` | `Not in use yet.` | The guide opens by saying no member can trigger it today. |
+| `README.md:491` | `no command calls it yet` | No command calls the check. |
+| `README.md:500` | `check asks Discord at that moment` | When called, the check reads Discord live. |
+| `README.md:504` | `The bot can see the thread and its parent channel.` | The bot's own access is checked. |
+| `README.md:505` | `View Channel and Read Message History` | The member's two permissions. |
+| `README.md:510` | `In a private thread, the member has been added` | Private threads need membership. |
+| `README.md:512` | `can read a private thread without being added to it` | The owner and administrators skip membership. |
+| `README.md:515` | `overwrite that allows Administrator does not make a member an` | Administrator counts only from server roles. |
+| `README.md:517` | `A member who is timed out keeps only View Channel` | Timed-out members keep only those two. |
+| `README.md:520` | `owner and administrators are exempt, and can still read it.` | The timeout limit spares the owner and administrators. |
+| `README.md:523` | `the bot reads nothing from the thread` | A refusal reads nothing. |
 | `internal/commands/thread_history_guard.go:13` | `discordgo.PermissionViewChannel` | View Channel and Read Message History are needed. |
 | `internal/commands/thread_history_guard.go:19` | `discordgo.PermissionManageThreads` | The owner's and administrators' set holds Manage Threads, |
 | `internal/commands/thread_history_guard.go:19` | `discordgo.PermissionAdministrator` | and Administrator. |
@@ -800,7 +830,7 @@ meant is for whoever runs the bot to decide; this section only records it.
 | `internal/commands/thread_history_guard_admin_test.go:55` | `lets_the_uninvited_owner_read_a_private_thread` | A test pins the owner's access. |
 | `internal/commands/thread_history_guard_admin_test.go:98` | `ignores_administrator_granted_by_a_channel_overwrite` | A test pins that an overwrite makes no administrator. |
 | `internal/commands/thread_history_guard_admin_test.go:130` | `lets_a_timed_out_uninvited_administrator_read_a_private_thread` | A test pins the timeout exemption. |
-| `internal/run/run.go:69` | `discordgo.New("Bot " + token)` | The bot makes its session with the library's defaults: its HTTP time limit and retries. |
+| `internal/run/run.go:70` | `discordgo.New("Bot " + token)` | The bot makes its session with the library's defaults: its HTTP time limit and retries. |
 | `go.mod:12` | `github.com/bwmarrin/discordgo v0.29.1-0.20260214123928-f43dd94faaac` | The pinned library version whose defaults the guide quotes. |
 | `internal/commands/conversation_context.go:35` | `s.ChannelMessages(m.ChannelID, recentMessageLimit, m.ID, "", "")` | Mentions and threads read recent messages without the check. |
 

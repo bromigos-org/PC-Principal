@@ -1,0 +1,61 @@
+name: Lab checks
+
+# What a change must pass on our own Git server (Forgejo) before it lands: vet, tests and known vulnerabilities.
+# Forgejo reads this folder and none of .github/workflows; GitHub never reads this one.
+# The image is still built at GitHub, once main's copy arrives there.
+#
+# candidate/** is the commit that would land, and its run decides. A landing waits for the job
+# by name, and a skipped job doesn't count: never rename it, give it an `if:`, or use `paths:`.
+# No secret and no write.
+on:
+  push:
+    branches: ["agent/**", "builder/**", "candidate/**"]
+
+concurrency:
+  group: lab-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go checks
+    runs-on: lab-any
+    container:
+      image: golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
+    env:
+      GOMAXPROCS: 4 # a job sees every core of its machine and doesn't have them
+    timeout-minutes: 20
+    steps:
+      # No action, so nothing of this comes from GitHub. The token is used for this fetch and kept nowhere.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          umask 022
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          auth="Authorization: Basic $(printf 'forge:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c "http.extraHeader=$auth" fetch -q --no-tags "$FORGE_INTERNAL_URL/$REPO.git" "$REF" "+refs/heads/$MAIN:refs/remotes/origin/$MAIN"
+          git checkout -q --detach "$SHA" || { echo "::error::$SHA is not on $REF any more: this run tested nothing"; exit 1; }
+          git log -1 --format="%H $REF %s"
+          echo "BASE=$(git merge-base "origin/$MAIN" HEAD)" >> "$GITHUB_ENV"
+      # The newest patch of this Go line, as GitHub's setup-go takes it: the vulnerability check
+      # reads the standard library too, and an old one would fail it without a change here.
+      - name: The newest patch release of Go
+        run: |
+          set -euo pipefail
+          line=$(go env GOVERSION | cut -d. -f1,2)
+          newest=$(curl -fsSL --retry 3 'https://go.dev/dl/?mode=json' | grep -o "\"version\": \"${line}[.0-9]*\"" | head -1 | cut -d'"' -f4)
+          echo "GOTOOLCHAIN=${newest:?go.dev names no release of $line}" >> "$GITHUB_ENV"
+          echo "$newest"
+      - run: go vet ./...
+      - run: go test -v ./...
+      - name: Known vulnerabilities the code reaches
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: What it used
+        if: always()
+        run: grep -s . /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.events || true

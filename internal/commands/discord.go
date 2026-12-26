@@ -61,6 +61,28 @@ func mentionConversationText(content string, botID string) (string, bool) {
 	return core.AddressedText(content, mentionForms(botID))
 }
 
+// recentHistory reads up to limit messages written before m in the channel
+// m was written in, for m's author. In a thread it reads them only through
+// guardedThreadHistory, so a member who may not read the thread (no View
+// Channel or Read Message History on its parent, or not added to a private
+// thread without Manage Threads) gets nothing read; the refusal wraps
+// errThreadHistoryDenied and fetch is never called. Whether the channel is a
+// thread is asked of Discord itself; when that read fails nothing is read. A
+// direct message is not a thread and is read as before.
+func recentHistory(discord threadAccessReader, fetch threadHistoryFetcher, m *discordgo.MessageCreate, limit int) ([]*discordgo.Message, error) {
+	if m.GuildID == "" {
+		return fetch(m.ChannelID, limit, m.ID, "", "")
+	}
+	channel, err := discord.Channel(m.ChannelID)
+	if err != nil {
+		return nil, fmt.Errorf("read channel %s: %w", m.ChannelID, err)
+	}
+	if !channel.IsThread() {
+		return fetch(m.ChannelID, limit, m.ID, "", "")
+	}
+	return guardedThreadHistory(discord, fetch, m.ChannelID, m.Author.ID, m.ID, limit)
+}
+
 // discordDescriber tells the brain who wrote a Discord message and where,
 // looking the names up when the brain asks.
 type discordDescriber struct {

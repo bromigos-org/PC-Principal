@@ -1,7 +1,9 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -32,8 +34,10 @@ func fetchContextData(s *discordgo.Session, m *discordgo.MessageCreate, userMess
 			}
 		}
 	}
-	if messages, err := s.ChannelMessages(m.ChannelID, recentMessageLimit, m.ID, "", ""); err == nil {
+	if messages, err := recentHistory(s, s.ChannelMessages, m, recentMessageLimit); err == nil {
 		data.recentMessages = messages
+	} else if errors.Is(err, errThreadHistoryDenied) {
+		log.Printf("discord command: thread history of %s not read for user %s: %v", m.ChannelID, m.Author.ID, err)
 	}
 	return data
 }

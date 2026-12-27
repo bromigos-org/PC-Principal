@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"log"
+	"os"
 	"strings"
 	"testing"
 
@@ -132,4 +134,31 @@ func indexOfRequest(d *privateThreadDiscord, request string) int {
 		}
 	}
 	return -1
+}
+
+func TestDiscordCommandHistory_logs_a_refusal_without_its_details(t *testing.T) {
+	// Given: the requester was not added to the private thread, so Discord
+	// answers GET /channels/{thread}/thread-members/{user} with 404 Unknown
+	// Member and a JSON body.
+	discord := newPrivateThreadDiscord(t)
+	discord.threadMembers[fakeRequesterID] = false
+	s := discord.session()
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	// When
+	fetchContextData(s, messageIn(fakeThreadID, fakeRequesterID), "what was said here?")
+
+	// Then: the refusal is logged by channel and user id only; neither the
+	// guard's reason nor Discord's response reaches the log.
+	line := logged.String()
+	if !strings.Contains(line, fakeThreadID) || !strings.Contains(line, fakeRequesterID) {
+		t.Fatalf("expected the refusal to be logged with the channel and user ids, got %q", line)
+	}
+	for _, detail := range []string{"Unknown Member", "10007", "{", "not a member", errThreadHistoryDenied.Error(), fakeParentID} {
+		if strings.Contains(line, detail) {
+			t.Fatalf("expected no refusal details in the log, found %q in %q", detail, line)
+		}
+	}
 }

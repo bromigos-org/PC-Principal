@@ -487,16 +487,19 @@ minute per room, and 30 a second overall.
 
 ## Who may have a thread read
 
-Not in use yet. PC-Principal#67 added a check for reading a thread's
-history, but no command calls it yet. Nothing a member does today runs it,
-so the bot posts no refusal and no timeout notice; the check only hands an
-error back to code that calls it. The thread-summary command it was written
-for is not in this repository (see
-`docs/reviews/2026-12-20-thread-summary-refs.md`). Mentions and `chat`
-threads still read the recent messages of the channel they are written in,
-as before, without this check.
+When a member mentions the bot, talks in a `chat` thread or is answered
+in a thread, the bot reads the recent messages of the channel they wrote
+in to know who has been talking. In a thread, PC-Principal#96 makes it
+read them only through the check PC-Principal#67 added, for the member
+who wrote the message. If the check refuses, the bot still answers, but
+reads nothing from the thread, and it posts no refusal or timeout notice.
+In an ordinary channel and in direct messages the recent messages are read
+as before. Before the read, the bot asks Discord whether the channel is a
+thread; if Discord does not answer, it reads nothing. The thread-summary
+command the check was first written for is not in this repository (see
+`docs/reviews/2026-12-20-thread-summary-refs.md`).
 
-What follows is what the check does when code calls it for a member. The
+What follows is what the check does for a member. The
 check asks Discord at that moment and does not trust what the bot
 remembers. It reads the thread, its parent channel, the server and the
 asking member, and lets the history be read only when all of these hold:
@@ -556,7 +559,10 @@ denies the bot or the member is not in the private thread). PC-Principal#87
 added [the owner and administrator tests](internal/commands/thread_history_guard_admin_test.go):
 the server owner and an administrator read a private thread they were not
 added to, a timed-out administrator too, and a member given Administrator
-only by a channel overwrite is still asked for membership.
+only by a channel overwrite is still asked for membership. PC-Principal#96
+added [the command tests](internal/commands/discord_command_history_test.go):
+the command reads no thread history for a member who may not read it, and
+reads it for one who may.
 
 ## Test
 
@@ -796,17 +802,19 @@ meant is for whoever runs the bot to decide; this section only records it.
 
 | Line | Text on it | What it shows |
 |---|---|---|
-| `README.md:490` | `Not in use yet.` | The guide opens by saying no member can trigger it today. |
-| `README.md:491` | `no command calls it yet` | No command calls the check. |
-| `README.md:500` | `check asks Discord at that moment` | When called, the check reads Discord live. |
-| `README.md:504` | `The bot can see the thread and its parent channel.` | The bot's own access is checked. |
-| `README.md:505` | `View Channel and Read Message History` | The member's two permissions. |
-| `README.md:510` | `In a private thread, the member has been added` | Private threads need membership. |
-| `README.md:512` | `can read a private thread without being added to it` | The owner and administrators skip membership. |
-| `README.md:515` | `overwrite that allows Administrator does not make a member an` | Administrator counts only from server roles. |
-| `README.md:517` | `A member who is timed out keeps only View Channel` | Timed-out members keep only those two. |
-| `README.md:520` | `owner and administrators are exempt, and can still read it.` | The timeout limit spares the owner and administrators. |
-| `README.md:523` | `the bot reads nothing from the thread` | A refusal reads nothing. |
+| `README.md:492` | `In a thread, PC-Principal#96 makes it` | In a thread, the command reads history |
+| `README.md:493` | `read them only through the check` | only through the check. |
+| `README.md:495` | `reads nothing from the thread, and it posts no refusal` | A refusal reads nothing and posts nothing. |
+| `README.md:498` | `if Discord does not answer, it reads nothing` | A failed channel read reads nothing. |
+| `README.md:503` | `check asks Discord at that moment` | When called, the check reads Discord live. |
+| `README.md:507` | `The bot can see the thread and its parent channel.` | The bot's own access is checked. |
+| `README.md:508` | `View Channel and Read Message History` | The member's two permissions. |
+| `README.md:513` | `In a private thread, the member has been added` | Private threads need membership. |
+| `README.md:515` | `can read a private thread without being added to it` | The owner and administrators skip membership. |
+| `README.md:518` | `overwrite that allows Administrator does not make a member an` | Administrator counts only from server roles. |
+| `README.md:520` | `A member who is timed out keeps only View Channel` | Timed-out members keep only those two. |
+| `README.md:523` | `owner and administrators are exempt, and can still read it.` | The timeout limit spares the owner and administrators. |
+| `README.md:526` | `the bot reads nothing from the thread` | A refusal reads nothing. |
 | `internal/commands/thread_history_guard.go:13` | `discordgo.PermissionViewChannel` | View Channel and Read Message History are needed. |
 | `internal/commands/thread_history_guard.go:19` | `discordgo.PermissionManageThreads` | The owner's and administrators' set holds Manage Threads, |
 | `internal/commands/thread_history_guard.go:19` | `discordgo.PermissionAdministrator` | and Administrator. |
@@ -825,18 +833,21 @@ meant is for whoever runs the bot to decide; this section only records it.
 | `internal/commands/thread_history_access.go:20` | `if err != nil {` | Any failed read, a timed-out one too, stops the check. |
 | `internal/commands/thread_history_access.go:23` | `if !access.canRead {` | Missing permissions refuse. |
 | `internal/commands/thread_history_access.go:31` | `return fetch()` | History is read only after every check passes. |
-| `internal/commands/thread_history_guard.go:48` | `It is not wired into a command yet` | The code says no command uses it. |
+| `internal/commands/thread_history_guard.go:48` | `The Discord command reads a thread's recent history` | The code says the command uses it. |
 | `internal/commands/thread_history_guard_admin_test.go:38` | `lets_an_uninvited_administrator_read_a_private_thread` | A test pins administrator access. |
 | `internal/commands/thread_history_guard_admin_test.go:55` | `lets_the_uninvited_owner_read_a_private_thread` | A test pins the owner's access. |
 | `internal/commands/thread_history_guard_admin_test.go:98` | `ignores_administrator_granted_by_a_channel_overwrite` | A test pins that an overwrite makes no administrator. |
 | `internal/commands/thread_history_guard_admin_test.go:130` | `lets_a_timed_out_uninvited_administrator_read_a_private_thread` | A test pins the timeout exemption. |
 | `internal/run/run.go:70` | `discordgo.New("Bot " + token)` | The bot makes its session with the library's defaults: its HTTP time limit and retries. |
 | `go.mod:12` | `github.com/bwmarrin/discordgo v0.29.1-0.20260214123928-f43dd94faaac` | The pinned library version whose defaults the guide quotes. |
-| `internal/commands/conversation_context.go:35` | `s.ChannelMessages(m.ChannelID, recentMessageLimit, m.ID, "", "")` | Mentions and threads read recent messages without the check. |
+| `internal/commands/conversation_context.go:37` | `recentHistory(s, s.ChannelMessages, m, recentMessageLimit)` | Mentions and threads read recent messages through `recentHistory`. |
+| `internal/commands/discord.go:76` | `discord.Channel(m.ChannelID)` | It asks Discord what the channel is; a failed read reads nothing. |
+| `internal/commands/discord.go:80` | `if !channel.IsThread() {` | An ordinary channel is read as before. |
+| `internal/commands/discord.go:83` | `return guardedThreadHistory(discord, fetch, m.ChannelID, m.Author.ID, m.ID, limit)` | A thread is read only through the check, for the message's author. |
 
-`guardedThreadHistory` and `fetchAuthorizedThreadHistory` have no caller
-outside their tests: `grep -rn guardedThreadHistory --include='*.go' internal cmd`
-lists only their own file and test files.
+`guardedThreadHistory` has one caller outside its tests, `recentHistory`:
+`grep -rn guardedThreadHistory --include='*.go' internal cmd` lists its own
+file, `internal/commands/discord.go` and test files.
 
 ### Check it
 

@@ -45,8 +45,8 @@ type threadHistoryFetcher func(channelID string, limit int, beforeID, afterID, a
 //     hold Manage Threads.
 //
 // Any refusal or failed read returns an error wrapping errThreadHistoryDenied
-// and never calls fetch. It is not wired into a command yet: PC-Principal#65
-// tests the decision on its own and leaves command behaviour unchanged.
+// and never calls fetch. The Discord command reads a thread's recent history
+// through it (recentHistory in discord.go).
 func guardedThreadHistory(discord threadAccessReader, fetch threadHistoryFetcher, threadID, requesterID, beforeID string, limit int) ([]*discordgo.Message, error) {
 	return fetchAuthorizedThreadHistory(func() (threadHistoryAccess, error) {
 		return readThreadHistoryAccess(discord, threadID, requesterID)

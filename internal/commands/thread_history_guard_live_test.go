@@ -83,6 +83,39 @@ func cacheThread(t *testing.T, s *discordgo.Session, everyone int64, overwrites 
 	}
 }
 
+// cachedPermissions reads what the session's cache says a user may do in a
+// channel. A failed lookup returns 0, which would pass for a deny, so it fails
+// the test instead of standing in for the cache's answer.
+func cachedPermissions(t *testing.T, s *discordgo.Session, userID, channelID string) int64 {
+	t.Helper()
+	permissions, err := s.State.UserChannelPermissions(userID, channelID)
+	if err != nil {
+		t.Fatalf("read cached permissions of %s in %s: %v", userID, channelID, err)
+	}
+	return permissions
+}
+
+func TestThreadHistoryGuardLive_cache_lookup_failure_is_not_a_deny(t *testing.T) {
+	// Given: a session whose cache holds nothing. discordgo answers the
+	// lookup with an error and 0, which reads like "no permissions".
+	s := newPrivateThreadDiscord(t).session()
+
+	// When
+	permissions, err := s.State.UserChannelPermissions(fakeRequesterID, fakeParentID)
+
+	// Then: the error must be checked, as cachedPermissions does, or a
+	// missing cache would satisfy the stale-deny precondition above.
+	if err == nil || permissions != 0 {
+		t.Fatalf("expected an error and 0 from an empty cache, got %#x, %v", permissions, err)
+	}
+	// And with the thread cached the same lookup succeeds, so the three
+	// preconditions read the cache's real answer.
+	cacheThread(t, s, discordgo.PermissionViewChannel, nil)
+	if got := cachedPermissions(t, s, fakeRequesterID, fakeParentID); got&discordgo.PermissionViewChannel == 0 {
+		t.Fatalf("expected the cached @everyone View Channel, got %#x", got)
+	}
+}
+
 func TestThreadHistoryGuardLive_ignores_cached_overwrites_that_would_grant_the_requester(t *testing.T) {
 	// Given: Discord now denies the requester Read Message History on the
 	// parent, while the cache still holds the parent with no overwrites.
@@ -92,7 +125,7 @@ func TestThreadHistoryGuardLive_ignores_cached_overwrites_that_would_grant_the_r
 	}
 	s := discord.session()
 	cacheThread(t, s, discord.everyonePerms, nil)
-	if cached, _ := s.State.UserChannelPermissions(fakeRequesterID, fakeParentID); cached&threadHistoryReadPermissions != threadHistoryReadPermissions {
+	if cached := cachedPermissions(t, s, fakeRequesterID, fakeParentID); cached&threadHistoryReadPermissions != threadHistoryReadPermissions {
 		t.Fatalf("expected the stale cache to grant read access, got %#x", cached)
 	}
 	fetcher := &countingFetcher{session: s}
@@ -118,7 +151,7 @@ func TestThreadHistoryGuardLive_ignores_cached_overwrites_that_would_deny_the_re
 	cacheThread(t, s, discord.everyonePerms, []*discordgo.PermissionOverwrite{
 		{ID: fakeRequesterID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionViewChannel},
 	})
-	if cached, _ := s.State.UserChannelPermissions(fakeRequesterID, fakeParentID); cached&discordgo.PermissionViewChannel != 0 {
+	if cached := cachedPermissions(t, s, fakeRequesterID, fakeParentID); cached&discordgo.PermissionViewChannel != 0 {
 		t.Fatalf("expected the stale cache to deny View Channel, got %#x", cached)
 	}
 	fetcher := &countingFetcher{session: s}
@@ -145,7 +178,7 @@ func TestThreadHistoryGuardLive_ignores_cached_bot_access(t *testing.T) {
 	}
 	s := discord.session()
 	cacheThread(t, s, discord.everyonePerms, nil)
-	if cached, _ := s.State.UserChannelPermissions(fakeBotID, fakeParentID); cached&discordgo.PermissionViewChannel == 0 {
+	if cached := cachedPermissions(t, s, fakeBotID, fakeParentID); cached&discordgo.PermissionViewChannel == 0 {
 		t.Fatalf("expected the stale cache to let the bot view the parent, got %#x", cached)
 	}
 	fetcher := &countingFetcher{session: s}
@@ -318,4 +351,42 @@ func TestThreadHistoryGuardLive_fake_discord_refuses_each_revoked_state(t *testi
 			t.Fatalf("expected an empty array, as resources/message.mdx:941 documents, got %d messages, %v", len(messages), err)
 		}
 	})
+}
+
+func TestThreadHistoryGuardLive_bot_losing_only_read_message_history_reads_nothing(t *testing.T) {
+	// The bot keeps View Channel and loses only Read Message History. Discord
+	// then serves no messages (resources/message.mdx:941). The guard does not
+	// refuse this case before the fetch: the existing
+	// TestThreadHistoryGuard_fake_discord_returns_empty_history_without_bot_read_permission
+	// requires it to pass Discord's empty array through with no error. This
+	// test shows, at the guard, that the fresh check after the loss still
+	// re-reads every permission and that no message of the thread comes back.
+	discord := newPrivateThreadDiscord(t)
+	discord.everyonePerms = discordgo.PermissionViewChannel | discordgo.PermissionSendMessages
+	discord.roles = []*discordgo.Role{{ID: regressionRoleID, Name: "reader", Permissions: discordgo.PermissionReadMessageHistory}}
+	discord.members[fakeRequesterID] = []string{regressionRoleID}
+	discord.parentOverride = []*discordgo.PermissionOverwrite{
+		{ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Allow: discordgo.PermissionReadMessageHistory},
+	}
+	s := discord.session()
+	fetcher := &countingFetcher{session: s}
+
+	first, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, fakeRequesterID, historyBeforeID, recentMessageLimit)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("expected the first check to allow the read, got %d messages, %v", len(first), err)
+	}
+
+	// When: the bot's own overwrite stops granting Read Message History.
+	discord.parentOverride = nil
+	discord.requests = nil
+	second, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, fakeRequesterID, historyBeforeID, recentMessageLimit)
+
+	// Then
+	if err != nil || second == nil || len(second) != 0 {
+		t.Fatalf("expected Discord's empty array and no thread content, got %d messages, %v", len(second), err)
+	}
+	want := append(append([]string{}, liveAccessReads...), "GET /channels/"+fakeThreadID+"/messages")
+	if strings.Join(discord.requests, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("expected fresh permission reads before the history read:\n%s\ngot:\n%s", strings.Join(want, "\n"), strings.Join(discord.requests, "\n"))
+	}
 }

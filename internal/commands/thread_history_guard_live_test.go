@@ -502,12 +502,12 @@ func TestThreadHistoryGuardLive_refuses_a_bot_that_loses_a_read_permission_after
 			lacks:  discordgo.PermissionViewChannel,
 		},
 		"bot's role loses Read Message History in the server settings": {
-			after:  "GET /channels/" + fakeParentID,
+			after: "GET /channels/" + fakeParentID,
 			revoke: func(d *privateThreadDiscord) {
 				d.roles[0].Permissions = discordgo.PermissionViewChannel
 				d.everyonePerms = discordgo.PermissionSendMessages
 			},
-			lacks:  discordgo.PermissionReadMessageHistory,
+			lacks: discordgo.PermissionReadMessageHistory,
 		},
 	}
 	for name, tc := range cases {

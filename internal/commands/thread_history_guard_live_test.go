@@ -39,8 +39,8 @@ import (
 //     Member") to compute the bot's permissions from its live roles;
 //   - overwrites apply in the order @everyone deny/allow, role deny/allow,
 //     member deny/allow (topics/permissions.mdx:119-131 and the pseudocode at
-//     :150-180). The stand-in's bot holds no roles, so its botPermissions
-//     applies the @everyone and member steps only;
+//     :150-180). The stand-in's botPermissions applies them to the bot's
+//     roles too, so a bot can lose View Channel by losing a role;
 //   - the client: in discordgo v0.29.1-0.20260214123928-f43dd94faaac (go.mod),
 //     Session.Channel, Guild, GuildMember, ThreadMember and User are REST
 //     requests that never read State (restapi.go:1665, :591, :850, :2849, :333).
@@ -460,5 +460,119 @@ func TestThreadHistoryGuardLive_ignores_cached_bot_read_message_history_that_wou
 	// Then
 	if err != nil || len(messages) != 1 {
 		t.Fatalf("expected the live grant to be honoured, got %d messages, %v", len(messages), err)
+	}
+}
+
+// revokeAfter serves the stand-in's answers, and changes Discord's state
+// once the request named by after has been answered, as a moderator acting
+// between two of the guard's reads would. Each later answer reflects the new
+// state, as Discord's would.
+func revokeAfter(d *privateThreadDiscord, s *discordgo.Session, after string, revoke func()) {
+	done := false
+	s.Client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := d.serve(req)
+		if !done && d.requests[len(d.requests)-1] == after {
+			done = true
+			revoke()
+		}
+		return resp, err
+	})}
+}
+
+const botRoleID = "1300000000000000019"
+
+func TestThreadHistoryGuardLive_refuses_a_bot_that_loses_a_read_permission_after_the_channel_reads(t *testing.T) {
+	// The thread and parent reads answer 200, so no 403 refuses the bot.
+	// Its View Channel then goes, before the guard reads its member record
+	// or the guild: the guard's own check of the bot's live permissions is
+	// all that stops the history read.
+	cases := map[string]struct {
+		after  string
+		revoke func(d *privateThreadDiscord)
+		lacks  int64
+	}{
+		"bot's role that gave View Channel is removed": {
+			after:  "GET /channels/" + fakeParentID,
+			revoke: func(d *privateThreadDiscord) { d.members[fakeBotID] = nil },
+			lacks:  discordgo.PermissionViewChannel,
+		},
+		"bot's role loses View Channel in the server settings": {
+			after:  "GET /channels/" + fakeParentID,
+			revoke: func(d *privateThreadDiscord) { d.roles[0].Permissions = discordgo.PermissionReadMessageHistory },
+			lacks:  discordgo.PermissionViewChannel,
+		},
+		"bot's role loses Read Message History in the server settings": {
+			after:  "GET /channels/" + fakeParentID,
+			revoke: func(d *privateThreadDiscord) {
+				d.roles[0].Permissions = discordgo.PermissionViewChannel
+				d.everyonePerms = discordgo.PermissionSendMessages
+			},
+			lacks:  discordgo.PermissionReadMessageHistory,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given: @everyone may read history but not view the parent; the
+			// bot views it through its role, and the requester through a role
+			// of its own. So each revocation takes exactly one of the two
+			// permissions from the bot.
+			discord := newPrivateThreadDiscord(t)
+			discord.everyonePerms = discordgo.PermissionSendMessages | discordgo.PermissionReadMessageHistory
+			discord.roles = []*discordgo.Role{
+				{ID: botRoleID, Name: "bot", Permissions: threadHistoryReadPermissions},
+				{ID: regressionRoleID, Name: "reader", Permissions: threadHistoryReadPermissions},
+			}
+			discord.members[fakeBotID] = []string{botRoleID}
+			discord.members[fakeRequesterID] = []string{regressionRoleID}
+			s := discord.session()
+			revokeAfter(discord, s, tc.after, func() { tc.revoke(discord) })
+			fetcher := &countingFetcher{session: s}
+
+			// When
+			messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, fakeRequesterID, historyBeforeID, recentMessageLimit)
+
+			// Then
+			assertNoHistoryRead(t, discord, fetcher, messages, err)
+			var restErr *discordgo.RESTError
+			if errors.As(err, &restErr) {
+				t.Fatalf("expected a refusal with no Discord error behind it, got %v", err)
+			}
+			if !strings.Contains(err.Error(), "bot "+fakeBotID+" lacks View Channel or Read Message History") {
+				t.Fatalf("expected the refusal to come from the bot's live permissions, got %v", err)
+			}
+			if got := discord.botPermissions() & threadHistoryReadPermissions; got != threadHistoryReadPermissions&^tc.lacks {
+				t.Fatalf("expected the revocation to take only %#x from the bot, left %#x", tc.lacks, got)
+			}
+			want := liveAccessReads[:5]
+			if strings.Join(discord.requests, "\n") != strings.Join(want, "\n") {
+				t.Fatalf("expected the channel reads to succeed and the guard to stop at the bot's member record:\n%s\ngot:\n%s", strings.Join(want, "\n"), strings.Join(discord.requests, "\n"))
+			}
+		})
+	}
+}
+
+func TestThreadHistoryGuardLive_fake_discord_counts_the_bots_roles(t *testing.T) {
+	// The bot views the parent only through its role, as Discord counts
+	// roles; without the role, Discord answers 403 Missing Access.
+	d := newPrivateThreadDiscord(t)
+	d.everyonePerms = discordgo.PermissionSendMessages
+	d.roles = []*discordgo.Role{{ID: botRoleID, Name: "bot", Permissions: threadHistoryReadPermissions}}
+	d.members[fakeBotID] = []string{botRoleID}
+	s := d.session()
+	if _, err := s.Channel(fakeParentID); err != nil {
+		t.Fatalf("expected the role to let the bot view the parent, got %v", err)
+	}
+	d.members[fakeBotID] = nil
+	_, err := s.Channel(fakeParentID)
+	var restErr *discordgo.RESTError
+	if !errors.As(err, &restErr) || restErr.Response.StatusCode != http.StatusForbidden ||
+		restErr.Message == nil || restErr.Message.Code != discordgo.ErrCodeMissingAccess {
+		t.Fatalf("expected 403 Missing Access once the role is gone, got %v", err)
+	}
+	// A role overwrite on the parent that denies the bot's role takes it away too.
+	d.members[fakeBotID] = []string{botRoleID}
+	d.parentOverride = []*discordgo.PermissionOverwrite{{ID: botRoleID, Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionViewChannel}}
+	if _, err := s.Channel(fakeParentID); !errors.As(err, &restErr) || restErr.Response.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 once a role overwrite denies View Channel, got %v", err)
 	}
 }

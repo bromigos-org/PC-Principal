@@ -154,15 +154,35 @@ func (d *privateThreadDiscord) serve(req *http.Request) (*http.Response, error) 
 	return discordError(http.StatusNotFound, 0, "404: Not Found"), nil
 }
 
-// The fixture bot holds only @everyone. Apply its parent overwrites in
-// Discord's order without using the permission calculation under test.
+// botPermissions applies Discord's order (topics/permissions, "Permission
+// Overwrites") to the fixture bot without using the calculation under test:
+// @everyone and the bot's roles from the guild, then the parent's @everyone
+// overwrite, its role overwrites together, then its member overwrite. The
+// fixture never makes the bot owner or Administrator.
 func (d *privateThreadDiscord) botPermissions() int64 {
+	held := map[string]bool{}
+	for _, id := range d.members[fakeBotID] {
+		held[id] = true
+	}
 	permissions := d.everyonePerms
+	for _, role := range d.roles {
+		if held[role.ID] {
+			permissions |= role.Permissions
+		}
+	}
 	for _, overwrite := range d.parentOverride {
 		if overwrite.Type == discordgo.PermissionOverwriteTypeRole && overwrite.ID == fakeGuildID {
 			permissions = permissions&^overwrite.Deny | overwrite.Allow
 		}
 	}
+	var deny, allow int64
+	for _, overwrite := range d.parentOverride {
+		if overwrite.Type == discordgo.PermissionOverwriteTypeRole && held[overwrite.ID] {
+			deny |= overwrite.Deny
+			allow |= overwrite.Allow
+		}
+	}
+	permissions = permissions&^deny | allow
 	for _, overwrite := range d.parentOverride {
 		if overwrite.Type == discordgo.PermissionOverwriteTypeMember && overwrite.ID == fakeBotID {
 			permissions = permissions&^overwrite.Deny | overwrite.Allow

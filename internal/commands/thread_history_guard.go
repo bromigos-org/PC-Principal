@@ -27,6 +27,7 @@ type threadAccessReader interface {
 	Guild(guildID string, options ...discordgo.RequestOption) (*discordgo.Guild, error)
 	GuildMember(guildID, userID string, options ...discordgo.RequestOption) (*discordgo.Member, error)
 	ThreadMember(threadID, memberID string, withMember bool, options ...discordgo.RequestOption) (*discordgo.ThreadMember, error)
+	User(userID string, options ...discordgo.RequestOption) (*discordgo.User, error)
 }
 
 // threadHistoryFetcher has the shape of (*discordgo.Session).ChannelMessages.
@@ -37,8 +38,10 @@ type threadHistoryFetcher func(channelID string, limit int, beforeID, afterID, a
 //
 //   - the bot: Discord answers GET /channels/{thread} with 403 Missing Access
 //     when the bot cannot see the thread; any error there refuses. Discord
-//     can return an empty history for a visible thread when the bot lacks
-//     Read Message History;
+//     answers a visible thread's history with an empty list, not a 403, when
+//     the bot lacks Read Message History, so the guard also reads the bot's
+//     own user (GET /users/@me) and member record and requires View Channel
+//     and Read Message History on the parent, computed as for the requester;
 //   - the requester: View Channel and Read Message History on the parent
 //     channel (guild roles, then the parent's overwrites, as Discord computes
 //     them), and, for a private thread, membership of the thread unless they
@@ -70,6 +73,17 @@ func readThreadHistoryAccess(discord threadAccessReader, threadID, requesterID s
 	guild, err := discord.Guild(thread.GuildID)
 	if err != nil {
 		return threadHistoryAccess{}, fmt.Errorf("%w: cannot read guild %s: %w", errThreadHistoryDenied, thread.GuildID, err)
+	}
+	bot, err := discord.User("@me")
+	if err != nil {
+		return threadHistoryAccess{}, fmt.Errorf("%w: cannot read the bot's own user: %w", errThreadHistoryDenied, err)
+	}
+	botMember, err := discord.GuildMember(guild.ID, bot.ID)
+	if err != nil {
+		return threadHistoryAccess{}, fmt.Errorf("%w: cannot read bot %s in guild %s: %w", errThreadHistoryDenied, bot.ID, guild.ID, err)
+	}
+	if channelPermissions(guild, parent, bot.ID, botMember.Roles)&threadHistoryReadPermissions != threadHistoryReadPermissions {
+		return threadHistoryAccess{}, fmt.Errorf("%w: bot %s lacks View Channel or Read Message History in %s", errThreadHistoryDenied, bot.ID, parent.ID)
 	}
 	member, err := discord.GuildMember(guild.ID, requesterID)
 	if err != nil {

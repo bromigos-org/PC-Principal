@@ -790,11 +790,11 @@ meant is for whoever runs the bot to decide; this section only records it.
 
 | Line | Text on it | What it shows |
 |---|---|---|
-| `README.md:417` | `and every memory` | The guide says BRODEC ignores memory settings. |
-| `README.md:418` | `setting are ignored.` | And `ALLOWED_ROLES` and the Discord ones. |
-| `internal/run/run.go:42` | `case platform == platformBRODEC:` | The BRODEC branch. |
-| `internal/run/run.go:43` | `runBRODEC()` | It runs BRODEC and returns. |
-| `internal/run/run.go:53` | `memoryConfig := memory.LoadConfigFromEnv()` | Memory settings are read only after that branch. |
+| `README.md:452` | `and every memory` | The guide says BRODEC ignores memory settings. |
+| `README.md:453` | `setting are ignored.` | And `ALLOWED_ROLES` and the Discord ones. |
+| `internal/run/run.go:43` | `case platform == platformBRODEC:` | The BRODEC branch. |
+| `internal/run/run.go:44` | `runBRODEC()` | It runs BRODEC and returns. |
+| `internal/run/run.go:54` | `memoryConfig := memory.LoadConfigFromEnv()` | Memory settings are read only after that branch. |
 
 ### Who may have a thread read
 

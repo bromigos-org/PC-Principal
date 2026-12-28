@@ -40,6 +40,11 @@ import (
 //   - GET /guilds/{id} (https://discord.com/developers/docs/resources/guild#get-guild),
 //     404 Unknown Guild (10004); GET /guilds/{id}/members/{user}
 //     (#get-guild-member), 404 Unknown Member (10007);
+//   - GET /users/@me (https://discord.com/developers/docs/resources/user#get-current-user)
+//     returns the user the token belongs to; GET /users/{id}
+//     (#get-user) returns that user, and 404 Unknown User (10013) for an
+//     id Discord does not know (topics/opcodes-and-status-codes, JSON error
+//     codes). Read 2026-12-28 for PC-Principal#98;
 //   - Authentication (https://discord.com/developers/docs/reference#authentication):
 //     bot requests use the Bot scheme with the configured bot credential.
 //     The fixture accepts only its test-local authorization value and
@@ -115,12 +120,15 @@ func (d *privateThreadDiscord) serve(req *http.Request) (*http.Response, error) 
 		return discordError(http.StatusUnauthorized, 0, "401: Unauthorized"), nil
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
-	known := len(parts) >= 2 && (parts[0] == "channels" || parts[0] == "guilds")
+	known := len(parts) >= 2 && (parts[0] == "channels" || parts[0] == "guilds" || parts[0] == "users")
 	if !known {
 		return discordError(http.StatusNotFound, 0, "404: Not Found"), nil
 	}
 	if req.Method != http.MethodGet {
 		return discordError(http.StatusMethodNotAllowed, 0, "405: Method Not Allowed"), nil
+	}
+	if parts[0] == "users" && len(parts) == 2 {
+		return d.user(parts[1])
 	}
 	if _, err := strconv.ParseUint(parts[1], 10, 64); err != nil {
 		return discordError(http.StatusBadRequest, discordgo.ErrCodeInvalidFormBody, "Invalid Form Body"), nil
@@ -259,6 +267,21 @@ func (d *privateThreadDiscord) guildMember(guildID, userID string) (*http.Respon
 	return discordJSON(d.t, member), nil
 }
 
+// user serves GET /users/{id}: @me is the bot, and any id the guild knows
+// as a member (or its owner) is a user Discord knows.
+func (d *privateThreadDiscord) user(userID string) (*http.Response, error) {
+	if userID == "@me" {
+		return discordJSON(d.t, &discordgo.User{ID: fakeBotID, Username: "pc-principal", Bot: true}), nil
+	}
+	if _, err := strconv.ParseUint(userID, 10, 64); err != nil {
+		return discordError(http.StatusBadRequest, discordgo.ErrCodeInvalidFormBody, "Invalid Form Body"), nil
+	}
+	if _, ok := d.members[userID]; !ok && userID != fakeOwnerID {
+		return discordError(http.StatusNotFound, discordgo.ErrCodeUnknownUser, "Unknown User"), nil
+	}
+	return discordJSON(d.t, &discordgo.User{ID: userID}), nil
+}
+
 func discordError(status, code int, message string) *http.Response {
 	body, _ := json.Marshal(map[string]any{"message": message, "code": code})
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(body)))}
@@ -324,6 +347,8 @@ func TestThreadHistoryGuard_reads_history_for_a_requester_with_read_access(t *te
 		"GET /channels/" + fakeThreadID,
 		"GET /channels/" + fakeParentID,
 		"GET /guilds/" + fakeGuildID,
+		"GET /users/@me",
+		"GET /guilds/" + fakeGuildID + "/members/" + fakeBotID,
 		"GET /guilds/" + fakeGuildID + "/members/" + fakeRequesterID,
 		"GET /channels/" + fakeThreadID + "/thread-members/" + fakeRequesterID,
 		"GET /channels/" + fakeThreadID + "/messages",
@@ -517,6 +542,23 @@ func TestThreadHistoryGuard_fake_discord_rejects_invalid_authentication(t *testi
 }
 
 func TestThreadHistoryGuard_fake_discord_returns_empty_history_without_bot_read_permission(t *testing.T) {
+	// Discord answers a visible channel's history with an empty array, not
+	// a 403, when the bot lacks Read Message History (Get Channel Messages:
+	// "no messages will be returned"). The stand-in must do the same, so the
+	// guard's refusal below is the only thing that tells the two apart.
+	discord := newPrivateThreadDiscord(t)
+	discord.parentOverride = []*discordgo.PermissionOverwrite{{
+		ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionReadMessageHistory,
+	}}
+	messages, err := discord.session().ChannelMessages(fakeThreadID, recentMessageLimit, historyBeforeID, "", "")
+	if err != nil || messages == nil || len(messages) != 0 {
+		t.Fatalf("expected Discord's empty array for the bot, got %d messages, %v", len(messages), err)
+	}
+}
+
+func TestThreadHistoryGuard_refuses_before_fetching_when_the_bot_lacks_read_message_history(t *testing.T) {
+	// Given: the bot keeps View Channel, so Discord answers every read with
+	// 200, but its own overwrite on the parent denies Read Message History.
 	discord := newPrivateThreadDiscord(t)
 	discord.parentOverride = []*discordgo.PermissionOverwrite{{
 		ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionReadMessageHistory,
@@ -524,14 +566,38 @@ func TestThreadHistoryGuard_fake_discord_returns_empty_history_without_bot_read_
 	s := discord.session()
 	fetcher := &countingFetcher{session: s}
 
+	// When
 	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, fakeRequesterID, historyBeforeID, recentMessageLimit)
-	if err != nil || len(messages) != 0 {
-		t.Fatalf("expected empty history for the bot, got %d messages, %v", len(messages), err)
+
+	// Then
+	assertNoHistoryRead(t, discord, fetcher, messages, err)
+	if !strings.Contains(err.Error(), "bot "+fakeBotID+" lacks View Channel or Read Message History") {
+		t.Fatalf("expected the refusal to come from the bot's live permissions, got %v", err)
 	}
-	if messages == nil {
-		t.Fatal("expected the guard to preserve Discord's empty array")
+	var restErr *discordgo.RESTError
+	if errors.As(err, &restErr) {
+		t.Fatalf("expected a refusal with no Discord error behind it, got %v", err)
 	}
-	if fetcher.calls != 1 || discord.historyRequests() != 1 {
-		t.Fatalf("expected the guard to make one history fetch, got %d fetcher calls and %d history requests", fetcher.calls, discord.historyRequests())
+	if !hasRequest(discord, "GET /guilds/"+fakeGuildID+"/members/"+fakeBotID) {
+		t.Fatalf("expected a live read of the bot's member record, got %v", discord.requests)
+	}
+}
+
+func TestThreadHistoryGuard_fake_discord_serves_only_known_users(t *testing.T) {
+	s := newPrivateThreadDiscord(t).session()
+	me, err := s.User("@me")
+	if err != nil || me.ID != fakeBotID || !me.Bot {
+		t.Fatalf("expected @me to be the bot, got %#v, %v", me, err)
+	}
+	for id, want := range map[string]struct{ status, code int }{
+		"1300000000000000099": {http.StatusNotFound, discordgo.ErrCodeUnknownUser},
+		"user-1":              {http.StatusBadRequest, discordgo.ErrCodeInvalidFormBody},
+	} {
+		_, err := s.User(id)
+		var restErr *discordgo.RESTError
+		if !errors.As(err, &restErr) || restErr.Response.StatusCode != want.status ||
+			restErr.Message == nil || restErr.Message.Code != want.code {
+			t.Fatalf("%s: expected HTTP %d with code %d, got %v", id, want.status, want.code, err)
+		}
 	}
 }

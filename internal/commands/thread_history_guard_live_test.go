@@ -33,23 +33,30 @@ import (
 //   - GET /channels/{id}/messages (resources/message.mdx:935-941) requires
 //     VIEW_CHANNEL for the current user, and without READ_MESSAGE_HISTORY
 //     "no messages will be returned";
+//   - GET /users/@me (resources/user.mdx, "Get Current User") returns the
+//     bot's own user, whose id the guard then reads as a guild member
+//     (GET /guilds/{id}/members/{user.id}, resources/guild.mdx, "Get Guild
+//     Member") to compute the bot's permissions from its live roles;
 //   - overwrites apply in the order @everyone deny/allow, role deny/allow,
 //     member deny/allow (topics/permissions.mdx:119-131 and the pseudocode at
 //     :150-180). The stand-in's bot holds no roles, so its botPermissions
 //     applies the @everyone and member steps only;
 //   - the client: in discordgo v0.29.1-0.20260214123928-f43dd94faaac (go.mod),
-//     Session.Channel, Guild, GuildMember and ThreadMember are REST requests
-//     that never read State (restapi.go:1665, :591, :850, :2849).
+//     Session.Channel, Guild, GuildMember, ThreadMember and User are REST
+//     requests that never read State (restapi.go:1665, :591, :850, :2849, :333).
 //
 // TestThreadHistoryGuardLive_fake_discord_refuses_each_revoked_state shows that
 // the stand-in itself refuses each revoked state these tests use, as cited.
 
 // liveAccessReads are the permission reads the guard makes, in order, for the
-// invited requester of a private thread, before the history read.
+// invited requester of a private thread, before the history read: the bot's
+// own identity and member record come before the requester's.
 var liveAccessReads = []string{
 	"GET /channels/" + fakeThreadID,
 	"GET /channels/" + fakeParentID,
 	"GET /guilds/" + fakeGuildID,
+	"GET /users/@me",
+	"GET /guilds/" + fakeGuildID + "/members/" + fakeBotID,
 	"GET /guilds/" + fakeGuildID + "/members/" + fakeRequesterID,
 	"GET /channels/" + fakeThreadID + "/thread-members/" + fakeRequesterID,
 }
@@ -199,6 +206,7 @@ func TestThreadHistoryGuardLive_refuses_a_fresh_check_after_access_is_lost(t *te
 	cases := map[string]struct {
 		revoke    func(d *privateThreadDiscord)
 		botRefuse bool // Discord refuses the bot itself (403), not the guard's permission check.
+		botDenied bool // The guard refuses on the bot's live permissions, with no 403.
 	}{
 		"requester denied Read Message History on the parent": {revoke: func(d *privateThreadDiscord) {
 			d.parentOverride = append(d.parentOverride,
@@ -220,6 +228,14 @@ func TestThreadHistoryGuardLive_refuses_a_fresh_check_after_access_is_lost(t *te
 		}},
 		"bot removed from the private thread": {botRefuse: true, revoke: func(d *privateThreadDiscord) {
 			delete(d.threadMembers, fakeBotID)
+		}},
+		"bot loses the overwrite that gave Read Message History": {botDenied: true, revoke: func(d *privateThreadDiscord) {
+			d.parentOverride = nil
+		}},
+		"bot denied Read Message History on the parent": {botDenied: true, revoke: func(d *privateThreadDiscord) {
+			d.parentOverride = []*discordgo.PermissionOverwrite{
+				{ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionReadMessageHistory},
+			}
 		}},
 	}
 	for name, tc := range cases {
@@ -262,7 +278,12 @@ func TestThreadHistoryGuardLive_refuses_a_fresh_check_after_access_is_lost(t *te
 			if isBotRefusal != tc.botRefuse {
 				t.Fatalf("Discord refused the bot = %t, want %t: %v", isBotRefusal, tc.botRefuse, err)
 			}
-			if !tc.botRefuse && !hasRequest(discord, "GET /guilds/"+fakeGuildID+"/members/"+fakeRequesterID) {
+			if tc.botDenied {
+				if !strings.Contains(err.Error(), "bot "+fakeBotID+" lacks View Channel or Read Message History") ||
+					!hasRequest(discord, "GET /guilds/"+fakeGuildID+"/members/"+fakeBotID) {
+					t.Fatalf("expected a refusal on a fresh read of the bot's permissions, got %v after %v", err, discord.requests)
+				}
+			} else if !tc.botRefuse && !hasRequest(discord, "GET /guilds/"+fakeGuildID+"/members/"+fakeRequesterID) {
 				t.Fatalf("expected a fresh read of the requester's member record, got %v", discord.requests)
 			}
 		})
@@ -353,14 +374,11 @@ func TestThreadHistoryGuardLive_fake_discord_refuses_each_revoked_state(t *testi
 	})
 }
 
-func TestThreadHistoryGuardLive_bot_losing_only_read_message_history_reads_nothing(t *testing.T) {
+func TestThreadHistoryGuardLive_bot_losing_only_read_message_history_is_refused_before_fetching(t *testing.T) {
 	// The bot keeps View Channel and loses only Read Message History. Discord
-	// then serves no messages (resources/message.mdx:941). The guard does not
-	// refuse this case before the fetch: the existing
-	// TestThreadHistoryGuard_fake_discord_returns_empty_history_without_bot_read_permission
-	// requires it to pass Discord's empty array through with no error. This
-	// test shows, at the guard, that the fresh check after the loss still
-	// re-reads every permission and that no message of the thread comes back.
+	// answers no read with 403 then: it serves an empty history
+	// (resources/message.mdx:941). The guard must refuse on the bot's live
+	// permissions before it asks for the history at all.
 	discord := newPrivateThreadDiscord(t)
 	discord.everyonePerms = discordgo.PermissionViewChannel | discordgo.PermissionSendMessages
 	discord.roles = []*discordgo.Role{{ID: regressionRoleID, Name: "reader", Permissions: discordgo.PermissionReadMessageHistory}}
@@ -379,14 +397,68 @@ func TestThreadHistoryGuardLive_bot_losing_only_read_message_history_reads_nothi
 	// When: the bot's own overwrite stops granting Read Message History.
 	discord.parentOverride = nil
 	discord.requests = nil
+	fetcher.calls = 0
 	second, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, fakeRequesterID, historyBeforeID, recentMessageLimit)
 
 	// Then
-	if err != nil || second == nil || len(second) != 0 {
-		t.Fatalf("expected Discord's empty array and no thread content, got %d messages, %v", len(second), err)
-	}
-	want := append(append([]string{}, liveAccessReads...), "GET /channels/"+fakeThreadID+"/messages")
+	assertNoHistoryRead(t, discord, fetcher, second, err)
+	want := liveAccessReads[:5]
 	if strings.Join(discord.requests, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("expected fresh permission reads before the history read:\n%s\ngot:\n%s", strings.Join(want, "\n"), strings.Join(discord.requests, "\n"))
+		t.Fatalf("expected fresh reads up to the bot's member record, then a refusal:\n%s\ngot:\n%s", strings.Join(want, "\n"), strings.Join(discord.requests, "\n"))
+	}
+}
+
+// cacheBotOverwrite caches the thread with the given member overwrite for
+// the bot on the parent, and checks what the cache now says the bot may do.
+func cacheBotOverwrite(t *testing.T, s *discordgo.Session, everyone int64, overwrite *discordgo.PermissionOverwrite) int64 {
+	t.Helper()
+	var overwrites []*discordgo.PermissionOverwrite
+	if overwrite != nil {
+		overwrites = append(overwrites, overwrite)
+	}
+	cacheThread(t, s, everyone, overwrites)
+	return cachedPermissions(t, s, fakeBotID, fakeParentID)
+}
+
+func TestThreadHistoryGuardLive_ignores_cached_bot_read_message_history_that_would_grant(t *testing.T) {
+	// Given: Discord now denies the bot Read Message History on the parent
+	// (no 403 anywhere), while the cache still grants it.
+	discord := newPrivateThreadDiscord(t)
+	discord.parentOverride = []*discordgo.PermissionOverwrite{
+		{ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionReadMessageHistory},
+	}
+	s := discord.session()
+	if cached := cacheBotOverwrite(t, s, discord.everyonePerms, nil); cached&threadHistoryReadPermissions != threadHistoryReadPermissions {
+		t.Fatalf("expected the stale cache to let the bot read history, got %#x", cached)
+	}
+	fetcher := &countingFetcher{session: s}
+
+	// When
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, fakeRequesterID, historyBeforeID, recentMessageLimit)
+
+	// Then
+	assertNoHistoryRead(t, discord, fetcher, messages, err)
+	if !strings.Contains(err.Error(), "bot "+fakeBotID+" lacks View Channel or Read Message History") {
+		t.Fatalf("expected the refusal to come from the bot's live permissions, got %v", err)
+	}
+}
+
+func TestThreadHistoryGuardLive_ignores_cached_bot_read_message_history_that_would_deny(t *testing.T) {
+	// Given: Discord now lets the bot read history, while the cache still
+	// holds an old overwrite that denied it Read Message History.
+	discord := newPrivateThreadDiscord(t)
+	s := discord.session()
+	stale := &discordgo.PermissionOverwrite{ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionReadMessageHistory}
+	if cached := cacheBotOverwrite(t, s, discord.everyonePerms, stale); cached&discordgo.PermissionReadMessageHistory != 0 {
+		t.Fatalf("expected the stale cache to deny the bot Read Message History, got %#x", cached)
+	}
+	fetcher := &countingFetcher{session: s}
+
+	// When
+	messages, err := guardedThreadHistory(s, fetcher.fetch, fakeThreadID, fakeRequesterID, historyBeforeID, recentMessageLimit)
+
+	// Then
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("expected the live grant to be honoured, got %d messages, %v", len(messages), err)
 	}
 }

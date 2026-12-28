@@ -13,9 +13,36 @@ import (
 // says now, for both the requester and the bot, and never on the session's
 // cached gateway state (discordgo's State, which holds channel overwrites as
 // they were when the last gateway event arrived). They drive guardedThreadHistory
-// against privateThreadDiscord, the REST stand-in in thread_history_guard_test.go,
-// whose citations of Discord's documented answers are there; these tests add
-// no fake behaviour of their own.
+// against privateThreadDiscord, the REST stand-in in thread_history_guard_test.go.
+// These tests add no fake behaviour of their own. The live Discord API was not
+// called. What they rely on is Discord's published documentation, API v10, read
+// on 2026-12-28 from https://github.com/discord/discord-api-docs at commit
+// 391bea74b9b5850901ccc1c61443f7adf31ce5d1 (developers/...):
+//
+//   - GET /channels/{channel.id} (resources/channel.mdx:391, "Get Channel")
+//     returns the channel object, with the parent's permission_overwrites as
+//     they are now. 403 means the token "did not have permission to the
+//     resource" (topics/opcodes-and-status-codes.mdx:125), with JSON code
+//     50001 Missing access (:263); 10003 Unknown channel (:144);
+//   - a private thread can be viewed only by those invited to it or holding
+//     MANAGE_THREADS (topics/threads.mdx:79). That is why the stand-in answers
+//     403 Missing Access once the bot is removed from the thread;
+//   - GET /channels/{id}/thread-members/{user.id} (resources/channel.mdx:766-769)
+//     "returns a 404 response" for a user who is not a member: 10007 Unknown
+//     member (topics/opcodes-and-status-codes.mdx:148);
+//   - GET /channels/{id}/messages (resources/message.mdx:935-941) requires
+//     VIEW_CHANNEL for the current user, and without READ_MESSAGE_HISTORY
+//     "no messages will be returned";
+//   - overwrites apply in the order @everyone deny/allow, role deny/allow,
+//     member deny/allow (topics/permissions.mdx:119-131 and the pseudocode at
+//     :150-180). The stand-in's bot holds no roles, so its botPermissions
+//     applies the @everyone and member steps only;
+//   - the client: in discordgo v0.29.1-0.20260214123928-f43dd94faaac (go.mod),
+//     Session.Channel, Guild, GuildMember and ThreadMember are REST requests
+//     that never read State (restapi.go:1665, :591, :850, :2849).
+//
+// TestThreadHistoryGuardLive_fake_discord_refuses_each_revoked_state shows that
+// the stand-in itself refuses each revoked state these tests use, as cited.
 
 // liveAccessReads are the permission reads the guard makes, in order, for the
 // invited requester of a private thread, before the history read.
@@ -207,4 +234,88 @@ func TestThreadHistoryGuardLive_refuses_a_fresh_check_after_access_is_lost(t *te
 			}
 		})
 	}
+}
+
+func TestThreadHistoryGuardLive_fake_discord_refuses_each_revoked_state(t *testing.T) {
+	// Each state the tests above revoke, and the refusal Discord documents
+	// for it (citations at the top of this file). The stand-in must refuse it
+	// on its own, so the guard's refusal is never the only thing closing it.
+	type refusal struct {
+		route  string
+		status int
+		code   int
+	}
+	missingAccess := func(route string) refusal {
+		return refusal{route, http.StatusForbidden, discordgo.ErrCodeMissingAccess}
+	}
+	cases := map[string]struct {
+		revoke  func(d *privateThreadDiscord)
+		refuses []refusal
+	}{
+		"bot denied View Channel on the parent": {
+			revoke: func(d *privateThreadDiscord) {
+				d.parentOverride = append(d.parentOverride,
+					&discordgo.PermissionOverwrite{ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionViewChannel})
+			},
+			refuses: []refusal{
+				missingAccess("thread"), missingAccess("parent"), missingAccess("messages"), missingAccess("thread-member"),
+			},
+		},
+		"bot removed from the private thread": {
+			revoke: func(d *privateThreadDiscord) { delete(d.threadMembers, fakeBotID) },
+			refuses: []refusal{
+				missingAccess("thread"), missingAccess("messages"), missingAccess("thread-member"),
+			},
+		},
+		"requester removed from the private thread": {
+			revoke: func(d *privateThreadDiscord) { delete(d.threadMembers, fakeRequesterID) },
+			refuses: []refusal{
+				{"thread-member", http.StatusNotFound, discordgo.ErrCodeUnknownMember},
+			},
+		},
+		"requester no longer in the guild": {
+			revoke: func(d *privateThreadDiscord) { delete(d.members, fakeRequesterID) },
+			refuses: []refusal{
+				{"member", http.StatusNotFound, discordgo.ErrCodeUnknownMember},
+			},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := newPrivateThreadDiscord(t)
+			tc.revoke(d)
+			s := d.session()
+			for _, want := range tc.refuses {
+				var err error
+				switch want.route {
+				case "thread":
+					_, err = s.Channel(fakeThreadID)
+				case "parent":
+					_, err = s.Channel(fakeParentID)
+				case "messages":
+					_, err = s.ChannelMessages(fakeThreadID, recentMessageLimit, "", "", "")
+				case "thread-member":
+					_, err = s.ThreadMember(fakeThreadID, fakeRequesterID, false)
+				case "member":
+					_, err = s.GuildMember(fakeGuildID, fakeRequesterID)
+				}
+				var restErr *discordgo.RESTError
+				if !errors.As(err, &restErr) || restErr.Response.StatusCode != want.status ||
+					restErr.Message == nil || restErr.Message.Code != want.code {
+					t.Fatalf("%s: expected HTTP %d with code %d, got %v", want.route, want.status, want.code, err)
+				}
+			}
+		})
+	}
+
+	t.Run("bot without Read Message History is served no messages", func(t *testing.T) {
+		d := newPrivateThreadDiscord(t)
+		d.parentOverride = []*discordgo.PermissionOverwrite{
+			{ID: fakeBotID, Type: discordgo.PermissionOverwriteTypeMember, Deny: discordgo.PermissionReadMessageHistory},
+		}
+		messages, err := d.session().ChannelMessages(fakeThreadID, recentMessageLimit, "", "", "")
+		if err != nil || messages == nil || len(messages) != 0 {
+			t.Fatalf("expected an empty array, as resources/message.mdx:941 documents, got %d messages, %v", len(messages), err)
+		}
+	})
 }
